@@ -26,3 +26,8 @@ The following paths are relative to the configured API base URL:
 - Preserve strict Windows/POSIX workspace path containment in `src/agentTools.ts`.
 - Keep existing `anythingllm.*` command IDs and configuration keys unchanged.
 - Store chat transcripts under `globalStorageUri/history/` and agent run audit records under `globalStorageUri/agent-runs/`; do not put transcripts or agent steps in `globalState`. Migrate legacy histories only after verifying their files.
+
+## Issue & Change Documentation Policy
+- Every code or configuration change in `tfbiii/vscode-anythingllm-tng` must map to a GitHub issue in this repository.
+- Reference the issue number(s) in commit messages (e.g., `Closes #3, Closes #4`) and update `CHANGELOG.md` for user-visible changes.
+- Before implementing a new feature or fix without an existing issue, create or request the GitHub issue first.
