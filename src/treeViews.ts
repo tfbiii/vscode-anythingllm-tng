@@ -125,33 +125,24 @@ export class ThreadTreeDataProvider
     return element;
   }
 
+  getParent(): undefined {
+    return undefined;
+  }
+
   async getChildren(element?: ThreadTreeItem): Promise<ThreadTreeItem[]> {
     if (element) return [];
     const slug = StateManager.instance.activeWorkspaceSlug;
     if (!slug) return [];
 
+    let threads: Awaited<ReturnType<AnythingLLMClient['listThreads']>> = [];
     try {
-      const threads = await this.client.listThreads(slug);
-      const knownThreads = StateManager.instance.getKnownThreads(slug);
-      const allThreads = new Map<string, { slug: string; name: string; createdAt: string }>();
-      allThreads.set('default', { slug: 'default', name: 'Default', createdAt: '' });
-      for (const thread of [...threads, ...knownThreads]) {
-        allThreads.set(thread.slug, {
-          slug: thread.slug,
-          name: thread.name,
-          createdAt: thread.createdAt ?? '',
-        });
-      }
-      const activeSlug = StateManager.instance.getActiveThreadSlug(slug);
-      if (!allThreads.has(activeSlug)) {
-        allThreads.set(activeSlug, { slug: activeSlug, name: activeSlug, createdAt: '' });
-      }
-      return Array.from(allThreads.values()).map((thread) =>
-        new ThreadTreeItem(thread.slug, thread.name, slug)
-      );
+      threads = await this.client.listThreads(slug);
     } catch (err) {
       Logger.error('Failed to load threads', err);
-      return [];
     }
+    if (slug !== StateManager.instance.activeWorkspaceSlug) return [];
+    return StateManager.instance.mergeThreads(slug, threads).map((thread) =>
+      new ThreadTreeItem(thread.slug, thread.name, slug)
+    );
   }
 }

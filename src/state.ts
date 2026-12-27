@@ -60,6 +60,17 @@ export class StateManager {
     return Array.from(this._knownThreads.get(workspaceSlug)?.values() ?? []);
   }
 
+  mergeThreads(workspaceSlug: string, remote: AnythingLLMThread[]): AnythingLLMThread[] {
+    const threads = new Map<string, AnythingLLMThread>();
+    threads.set('default', { slug: 'default', name: 'Default', createdAt: '' });
+    for (const thread of [...this.getKnownThreads(workspaceSlug), ...remote]) {
+      if (thread.slug !== 'default') threads.set(thread.slug, thread);
+    }
+    const active = this.getActiveThreadSlug(workspaceSlug);
+    if (!threads.has(active)) threads.set(active, { slug: active, name: active, createdAt: '' });
+    return Array.from(threads.values());
+  }
+
   setActiveWorkspace(slug: string): void {
     if (this._activeWorkspace === slug) return;
     this._activeWorkspace = slug;

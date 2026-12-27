@@ -382,6 +382,17 @@ export class AnythingLLMClient {
     return Array.from(threads.values());
   }
 
+  /** Read the server's role/content history for a non-default thread. */
+  async getThreadChats(workspaceSlug: string, threadSlug: string): Promise<Array<{ role: 'user' | 'assistant'; content: string; sentAt?: number }>> {
+    const response = await this.request<{ history?: unknown }>(
+      'GET', `/v1/workspace/${encodeURIComponent(workspaceSlug)}/thread/${encodeURIComponent(threadSlug)}/chats`
+    );
+    if (!Array.isArray(response.history)) throw new Error('AnythingLLM returned an invalid thread history.');
+    return response.history.filter((entry): entry is { role: 'user' | 'assistant'; content: string; sentAt?: number } =>
+      !!entry && (entry.role === 'user' || entry.role === 'assistant') && typeof entry.content === 'string'
+    );
+  }
+
   /** Create a new thread (POST /v1/workspace/{slug}/thread/new) */
   async createThread(slug: string, name?: string): Promise<AnythingLLMThread> {
     const res = await this.request<{

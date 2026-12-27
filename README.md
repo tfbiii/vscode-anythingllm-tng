@@ -7,7 +7,7 @@ AnythingLLM TNG by NBS is a standalone Visual Studio Code extension for AI Chat 
 ### 💬 Chat Panel v2 (Webview UI)
 A custom webview-based chat with a **WhatsApp-style** layout — user messages on the right, AI on the left:
 - **Bubble layout**: user messages on the right (accent bubble), AI answers on the left (subtle bubble)
-- Workspace selector dropdown
+- Workspace and thread selector dropdowns
 - Slash command palette: Ask / Summarize / Explain / Search / Upload / **Agent**
 - Streaming responses with a typing cursor animation
 - Collapsible citations with source documents
@@ -98,8 +98,10 @@ Enable the tools in VS Code Chat's tool picker or reference them with `#`. Searc
 - **Threads** — view conversation threads in the active workspace
 
 ### 🧵 Thread Synchronization
+- **Closes #7:** Select threads in the panel header or the sidebar; the Extension Host keeps both views synchronized. New Thread and refresh update the selector. Finish or stop an active response before switching conversations.
 - Creating or selecting a thread activates it for both `/ask` chat and `/agent` runs. Non-default threads use AnythingLLM's thread-specific `POST /v1/workspace/{workspaceSlug}/thread/{threadSlug}/stream-chat` route; the slug is part of the URL rather than an ignored workspace-level request field.
 - Chat history and drafts are scoped independently by workspace and thread.
+- To optionally import a thread's server chat history, enable `anythingllm.hydrateThreadHistory` in VS Code settings (off by default). On selection, the extension reads `GET /v1/workspace/{slug}/thread/{threadSlug}/chats` only when that custom thread has no local session; empty or failed reads leave local history unchanged. Existing sessions, including cleared sessions and pins, are never overwritten or resurrected.
 - Local chat sessions (including pinned messages and embedded agent steps) are stored as JSON under `globalStorageUri/history/<hashed-key>.json`; agent run audit records are stored under `globalStorageUri/agent-runs/`. On activation, legacy `globalState` histories are migrated and verified before their old keys are removed (#3). If migration fails or conflicts with an existing file, the legacy data is retained and an error is shown.
 - In **Settings > Agent & MCP**, **Workspace Chat History (`openAiHistory`)** reads the active workspace's server-side memory setting and updates it with an integer from 0 to 50. Presets provide `0` for Agent Mode and `6` for Ask Mode; they do not switch automatically. The setting affects all chats in that AnythingLLM workspace. Updating requires an API key with `workspace` scope; HTTP 403 displays a scope notice (#4).
 - AnythingLLM ignores client-sent `history` on `/stream-chat`; the legacy `anythingllm.multiTurnContext` setting is retained for compatibility but has no effect (#4).

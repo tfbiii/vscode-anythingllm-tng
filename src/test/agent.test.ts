@@ -2,6 +2,7 @@ import * as assert from 'assert';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
+import * as vm from 'vm';
 import * as vscode from 'vscode';
 import { suite, suiteSetup, suiteTeardown, test } from 'mocha';
 import { AnythingLLMClient, AnythingLLMError } from '../anythingllmClient';
@@ -22,6 +23,7 @@ import {
   truncateObservation,
 } from '../agent';
 import { ChatPanelProvider } from '../chatPanel';
+import { Config } from '../config';
 import { executeTool } from '../agentTools';
 import { HistoryStore } from '../historyStore';
 import { createLanguageModelTools } from '../languageModelTools';
@@ -113,6 +115,84 @@ function createPanelHarness(client: AnythingLLMClient, historyStore = createHist
     testOutbound: { value: outbound },
   });
   return panel;
+}
+
+class WebviewTestElement {
+  value = '';
+  textContent = '';
+  disabled = false;
+  scrollHeight = 0;
+  scrollTop = 0;
+  style: Record<string, string> = {};
+  children: WebviewTestElement[] = [];
+  private html = '';
+  private listeners = new Map<string, Array<(event: { target: WebviewTestElement }) => void>>();
+  private classes = new Set<string>();
+  classList = {
+    add: (...names: string[]) => names.forEach((name) => this.classes.add(name)),
+    remove: (...names: string[]) => names.forEach((name) => this.classes.delete(name)),
+    contains: (name: string) => this.classes.has(name),
+    toggle: (name: string, force?: boolean) => {
+      const add = force ?? !this.classes.has(name);
+      if (add) this.classes.add(name);
+      else this.classes.delete(name);
+      return add;
+    },
+  };
+  get innerHTML(): string { return this.html; }
+  set innerHTML(value: string) { this.html = value; this.children = []; }
+  addEventListener(type: string, listener: (event: { target: WebviewTestElement }) => void): void {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
+  }
+  dispatch(type: string): void {
+    for (const listener of this.listeners.get(type) ?? []) listener({ target: this });
+  }
+  appendChild(child: WebviewTestElement): void { this.children.push(child); }
+  querySelector(): null { return null; }
+  focus(): void {}
+}
+
+async function createWebviewHarness() {
+  const elements: Record<string, WebviewTestElement> = {};
+  for (const id of [
+    'workspace-select', 'thread-select', 'btn-agent', 'btn-new-thread', 'btn-upload', 'btn-search',
+    'btn-clear', 'btn-settings', 'auth-banner', 'auth-base-url', 'btn-set-api-key', 'messages',
+    'progress', 'progress-text', 'input', 'input-wrapper', 'btn-send', 'btn-stop',
+    'active-command', 'chat-mode', 'citations-status', 'editor-ctx-hint', 'agent-status-hint',
+    'settings-modal', 'image-previews',
+  ]) elements[id] = new WebviewTestElement();
+  elements['settings-modal'].classList.add('hidden');
+  const outbound: Array<{ type: string; payload?: unknown }> = [];
+  let receiver: ((event: { data: unknown }) => void) | undefined;
+  let saved: unknown = { walkthroughDismissed: true };
+  const document = {
+    body: new WebviewTestElement(),
+    querySelector: (selector: string) => selector.startsWith('#') ? elements[selector.slice(1)] ?? null : null,
+    querySelectorAll: () => [],
+    getElementById: (id: string) => elements[id] ?? null,
+    createElement: () => new WebviewTestElement(),
+    addEventListener: () => undefined,
+  };
+  const window = {
+    addEventListener: (type: string, listener: (event: { data: unknown }) => void) => {
+      if (type === 'message') receiver = listener;
+    },
+  };
+  const api = {
+    getState: () => saved,
+    setState: (value: unknown) => { saved = value; },
+    postMessage: (message: { type: string; payload?: unknown }) => { outbound.push(message); },
+  };
+  const script = await fs.readFile(path.join(__dirname, '..', '..', 'media', 'chat-ui.js'), 'utf8');
+  vm.runInNewContext(script, {
+    document, window, acquireVsCodeApi: () => api, setTimeout, clearTimeout,
+    requestAnimationFrame: (callback: () => void) => callback(),
+  });
+  assert.ok(receiver);
+  return {
+    elements, outbound,
+    receive: (message: unknown) => receiver!({ data: message }),
+  };
 }
 
 suite('Command Palette contributions', () => {
@@ -808,6 +888,267 @@ suite('Agent ReAct parsing and observations', () => {
       assert.deepStrictEqual(toolCalls, ['list_directory', 'terminal_exec', 'list_directory']);
       assert.doesNotMatch(prompts[2], /Repeated read-only call skipped/);
     });
+  });
+
+  test('webview thread selection restores drafts by workspace and thread and ignores stale lists', async () => {
+    const ui = await createWebviewHarness();
+    const { elements, receive, outbound } = ui;
+    receive({ type: 'authStatus', payload: { ok: true } });
+    receive({ type: 'activeWorkspace', payload: { slug: 'alpha', threadSlug: 'default' } });
+    receive({ type: 'threadsList', payload: { workspaceSlug: 'alpha', threads: [
+      { slug: 'default', name: 'Default' }, { slug: 'shared', name: '<Shared>' },
+    ] } });
+    assert.deepStrictEqual(elements['thread-select'].children.map((option) => option.textContent), ['Default', '<Shared>']);
+    elements.input.value = 'alpha default draft';
+    elements['thread-select'].value = 'shared';
+    elements['thread-select'].dispatch('change');
+    assert.strictEqual(elements['thread-select'].value, 'default');
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(outbound.at(-1))), {
+      type: 'selectThread', payload: { workspaceSlug: 'alpha', threadSlug: 'shared', requestId: 1 },
+    });
+    assert.strictEqual(elements['btn-send'].disabled, true);
+    elements['btn-send'].dispatch('click');
+    assert.strictEqual(outbound.at(-1)?.type, 'selectThread');
+    receive({ type: 'activeThread', payload: { workspaceSlug: 'alpha', threadSlug: 'shared' } });
+    assert.strictEqual(elements['thread-select'].value, 'shared');
+    assert.strictEqual(elements['btn-send'].disabled, true);
+    receive({ type: 'selectionCompleted', payload: { requestId: 1 } });
+    assert.strictEqual(elements['btn-send'].disabled, false);
+    assert.strictEqual(elements.input.value, '');
+    elements.input.value = 'alpha shared draft';
+    receive({ type: 'activeWorkspace', payload: { slug: 'beta', threadSlug: 'shared' } });
+    assert.strictEqual(elements.input.value, '');
+    elements.input.value = 'beta shared draft';
+    receive({ type: 'threadsList', payload: { workspaceSlug: 'alpha', threads: [{ slug: 'stale', name: 'Stale' }] } });
+    assert.ok(!elements['thread-select'].children.some((option) => option.value === 'stale'));
+    receive({ type: 'activeWorkspace', payload: { slug: 'alpha', threadSlug: 'shared' } });
+    assert.strictEqual(elements.input.value, 'alpha shared draft');
+    receive({ type: 'activeThread', payload: { workspaceSlug: 'alpha', threadSlug: 'default' } });
+    assert.strictEqual(elements.input.value, 'alpha default draft');
+    receive({ type: 'activeWorkspace', payload: { slug: 'beta', threadSlug: 'shared' } });
+    assert.strictEqual(elements.input.value, 'beta shared draft');
+    elements.messages.innerHTML = 'current conversation';
+    receive({ type: 'historyLoaded', payload: { workspaceSlug: 'alpha', threadSlug: 'shared', session: null } });
+    assert.strictEqual(elements.messages.innerHTML, 'current conversation');
+    elements.input.value = 'Message for beta';
+    elements['btn-send'].dispatch('click');
+    assert.strictEqual(elements['workspace-select'].disabled, true);
+    assert.strictEqual(elements['thread-select'].disabled, true);
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(outbound.at(-1)?.payload)), {
+      message: 'Message for beta', command: 'ask', workspaceSlug: 'beta', threadSlug: 'shared',
+      expectedThreadSlug: 'shared', agentMode: false,
+    });
+    receive({ type: 'activeThread', payload: { workspaceSlug: 'beta', threadSlug: 'default' } });
+    receive({ type: 'chatError', payload: {
+      message: 'Conversation changed',
+      restoreDraft: { workspaceSlug: 'beta', threadSlug: 'shared', text: 'Message for beta' },
+    } });
+    assert.strictEqual(elements['thread-select'].disabled, false);
+    receive({ type: 'activeThread', payload: { workspaceSlug: 'beta', threadSlug: 'shared' } });
+    assert.strictEqual(elements.input.value, 'Message for beta');
+  });
+
+  test('thread selection loads scoped history and routes agent requests using host state', async () => {
+    const workspace = 'selector-host';
+    const store = createHistoryStore();
+    await store.addMessage(workspace, { id: 'one', role: 'user', content: 'first', timestamp: 1 }, 'one');
+    await store.addMessage(workspace, { id: 'two', role: 'user', content: 'second', timestamp: 2 }, 'two');
+    const client = {
+      listThreads: async () => [{ slug: 'one', name: 'One', createdAt: '' }, { slug: 'two', name: 'Two', createdAt: '' }],
+    } as unknown as AnythingLLMClient;
+    const panel = createPanelHarness(client, store);
+    const calls: string[] = [];
+    Object.defineProperty(panel, 'runAgent', { value: async (_goal: string, slug: string, thread: string) => {
+      calls.push(`${slug}/${thread}`);
+    } });
+    const dispatcher = panel as unknown as {
+      handleMessage(message: unknown): Promise<void>;
+      handleSendMessage(payload: unknown): Promise<void>;
+    };
+    try {
+      await dispatcher.handleMessage({ type: 'selectThread', payload: { workspaceSlug: workspace, threadSlug: 'two' } });
+      assert.strictEqual(StateManager.instance.activeWorkspaceSlug, workspace);
+      assert.strictEqual(StateManager.instance.getActiveThreadSlug(workspace), 'two');
+      const history = panel.testOutbound.find((message) => message.type === 'historyLoaded');
+      assert.deepStrictEqual((history?.payload as { session: { messages: Array<{ id: string }> } }).session.messages.map((m) => m.id), ['two']);
+      await dispatcher.handleSendMessage({ message: 'agent goal', command: 'ask', workspaceSlug: workspace, threadSlug: 'one', agentMode: true });
+      assert.deepStrictEqual(calls, [`${workspace}/two`]);
+      await dispatcher.handleSendMessage({
+        message: 'stale goal', command: 'ask', workspaceSlug: workspace, threadSlug: 'one', expectedThreadSlug: 'one', agentMode: true,
+      });
+      assert.deepStrictEqual(calls, [`${workspace}/two`]);
+      assert.ok(panel.testOutbound.some((message) => message.type === 'chatError' &&
+        JSON.stringify(message.payload).includes('stale goal')));
+      assert.deepStrictEqual((await store.getSession(workspace, 'one'))?.messages.map((m) => m.id), ['one']);
+    } finally {
+      StateManager.instance.setActiveWorkspace(initialWorkspaceSlug);
+      StateManager.instance.setActiveThread(workspace, 'default');
+    }
+  });
+
+  test('discards late thread lists when the active workspace changes', async () => {
+    type Threads = Array<{ slug: string; name: string; createdAt: string }>;
+    const pending = new Map<string, (threads: Threads) => void>();
+    const client = {
+      listThreads: (slug: string) => new Promise<Threads>((resolve) => pending.set(slug, resolve)),
+    } as unknown as AnythingLLMClient;
+    const panel = createPanelHarness(client);
+    try {
+      StateManager.instance.setActiveWorkspace('list-a');
+      const first = panel.refreshThreads('list-a');
+      StateManager.instance.setActiveWorkspace('list-b');
+      const second = panel.refreshThreads('list-b');
+      pending.get('list-b')!([{ slug: 'b', name: 'B', createdAt: '' }]);
+      await second;
+      pending.get('list-a')!([{ slug: 'a', name: 'A', createdAt: '' }]);
+      await first;
+      const lists = panel.testOutbound.filter((message) => message.type === 'threadsList');
+      assert.strictEqual(lists.length, 1);
+      assert.strictEqual((lists[0].payload as { workspaceSlug: string }).workspaceSlug, 'list-b');
+      assert.ok(JSON.stringify(lists[0].payload).includes('"b"'));
+    } finally {
+      StateManager.instance.setActiveWorkspace(initialWorkspaceSlug);
+    }
+  });
+
+  test('blocks sidebar and workspace switches until an active agent run finishes', async () => {
+    const warningDescriptor = Object.getOwnPropertyDescriptor(vscode.window, 'showWarningMessage');
+    Object.defineProperty(vscode.window, 'showWarningMessage', { configurable: true, value: async () => undefined });
+    const client = {
+      listThreads: async () => [{ slug: 'one', name: 'One', createdAt: '' }, { slug: 'two', name: 'Two', createdAt: '' }],
+    } as unknown as AnythingLLMClient;
+    const panel = createPanelHarness(client);
+    let finish!: () => void;
+    let signalStarted!: () => void;
+    const started = new Promise<void>((resolve) => { signalStarted = resolve; });
+    Object.defineProperty(panel, 'runAgent', { value: () => {
+      signalStarted();
+      return new Promise<void>((resolve) => { finish = resolve; });
+    } });
+    const dispatcher = panel as unknown as { handleSendMessage(payload: unknown): Promise<void> };
+    try {
+      await panel.activateThread('busy-workspace', 'one');
+      const run = dispatcher.handleSendMessage({
+        message: 'Continue working', command: 'ask', workspaceSlug: 'busy-workspace', agentMode: true,
+      });
+      await started;
+      assert.strictEqual(await panel.activateThread('busy-workspace', 'two'), false);
+      assert.strictEqual(await panel.activateThread('other-workspace', 'default'), false);
+      assert.strictEqual(StateManager.instance.activeWorkspaceSlug, 'busy-workspace');
+      assert.strictEqual(StateManager.instance.getActiveThreadSlug('busy-workspace'), 'one');
+      finish();
+      await run;
+      assert.strictEqual(await panel.activateThread('busy-workspace', 'two'), true);
+    } finally {
+      if (warningDescriptor) Object.defineProperty(vscode.window, 'showWarningMessage', warningDescriptor);
+      else Reflect.deleteProperty(vscode.window, 'showWarningMessage');
+      StateManager.instance.setActiveWorkspace(initialWorkspaceSlug);
+    }
+  });
+
+  test('a late New Thread response does not override a newer thread selection', async () => {
+    let complete!: (thread: { slug: string; name: string; createdAt: string }) => void;
+    const client = {
+      listThreads: async () => [{ slug: 'other', name: 'Other', createdAt: '' }],
+      createThread: () => new Promise<{ slug: string; name: string; createdAt: string }>((resolve) => { complete = resolve; }),
+    } as unknown as AnythingLLMClient;
+    const panel = createPanelHarness(client);
+    try {
+      await panel.activateThread('creation-race', 'default');
+      const creating = panel.createAndActivateThread('creation-race', 'New');
+      await panel.activateThread('creation-race', 'other');
+      complete({ slug: 'created', name: 'New', createdAt: '' });
+      await creating;
+      assert.strictEqual(StateManager.instance.getActiveThreadSlug('creation-race'), 'other');
+      const latest = panel.testOutbound.filter((message) => message.type === 'threadsList').at(-1);
+      assert.ok(JSON.stringify(latest?.payload).includes('"created"'));
+    } finally {
+      StateManager.instance.setActiveWorkspace(initialWorkspaceSlug);
+      StateManager.instance.setActiveThread('creation-race', 'default');
+    }
+  });
+
+  test('optionally imports server thread history once, preserving cleared local sessions and handling errors', async () => {
+    const originalFetch = globalThis.fetch;
+    const sectionDescriptor = Object.getOwnPropertyDescriptor(Config, 'section')!;
+    const section = Config.section;
+    Object.defineProperty(Config, 'section', { configurable: true, get: () => ({
+      get: (key: string, fallback: unknown) => key === 'hydrateThreadHistory' ? true : section.get(key, fallback),
+      update: section.update.bind(section),
+    }) });
+    const requests: string[] = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input)).pathname;
+      requests.push(url);
+      if (url.endsWith('/workspace/hydrate-test')) {
+        return new Response(JSON.stringify({ workspace: { threads: [
+          { slug: 'saved', name: 'Saved' }, { slug: 'empty', name: 'Empty' }, { slug: 'denied', name: 'Denied' },
+        ] } }), { status: 200 });
+      }
+      if (url.endsWith('/thread/saved/chats')) {
+        return new Response(JSON.stringify({ history: [
+          { role: 'user', content: 'Server question', sentAt: 123 },
+          { role: 'assistant', content: 'Server answer', sentAt: 124 },
+        ] }), { status: 200 });
+      }
+      if (url.endsWith('/thread/empty/chats')) return new Response(JSON.stringify({ history: [] }), { status: 200 });
+      if (url.endsWith('/thread/denied/chats')) return new Response('Forbidden', { status: 403 });
+      throw new Error(`Unexpected request: ${url}`);
+    };
+    const store = createHistoryStore();
+    const panel = createPanelHarness(new AnythingLLMClient(async () => 'test-key'), store);
+    try {
+      await panel.activateThread('hydrate-test', 'saved');
+      assert.deepStrictEqual((await store.getSession('hydrate-test', 'saved'))?.messages.map((m) => [m.role, m.content, m.timestamp]), [
+        ['user', 'Server question', 123000], ['assistant', 'Server answer', 124000],
+      ]);
+      await store.clearSession('hydrate-test', 'saved');
+      await panel.activateThread('hydrate-test', 'empty');
+      assert.strictEqual(await store.getSession('hydrate-test', 'empty'), undefined);
+      await panel.activateThread('hydrate-test', 'saved');
+      assert.deepStrictEqual((await store.getSession('hydrate-test', 'saved'))?.messages, []);
+      assert.strictEqual(requests.filter((url) => url.endsWith('/thread/saved/chats')).length, 1);
+      await panel.activateThread('hydrate-test', 'denied');
+      assert.strictEqual(await store.getSession('hydrate-test', 'denied'), undefined);
+      assert.ok(panel.testOutbound.some((message) => message.type === 'threadHistoryError'));
+      assert.ok(!requests.some((url) => url.endsWith('/threads')));
+    } finally {
+      globalThis.fetch = originalFetch;
+      Object.defineProperty(Config, 'section', sectionDescriptor);
+      StateManager.instance.setActiveWorkspace(initialWorkspaceSlug);
+    }
+  });
+
+  test('a clear racing with server hydration is not overwritten', async () => {
+    const sectionDescriptor = Object.getOwnPropertyDescriptor(Config, 'section')!;
+    const section = Config.section;
+    Object.defineProperty(Config, 'section', { configurable: true, get: () => ({
+      get: (key: string, fallback: unknown) => key === 'hydrateThreadHistory' ? true : section.get(key, fallback),
+      update: section.update.bind(section),
+    }) });
+    let resolveHistory!: (history: Array<{ role: 'user'; content: string }>) => void;
+    let signalStarted!: () => void;
+    const started = new Promise<void>((resolve) => { signalStarted = resolve; });
+    const client = {
+      listThreads: async () => [{ slug: 'race', name: 'Race', createdAt: '' }],
+      getThreadChats: () => {
+        signalStarted();
+        return new Promise<Array<{ role: 'user'; content: string }>>((resolve) => { resolveHistory = resolve; });
+      },
+    } as unknown as AnythingLLMClient;
+    const store = createHistoryStore();
+    const panel = createPanelHarness(client, store);
+    try {
+      const activation = panel.activateThread('hydrate-race', 'race');
+      await started;
+      await store.clearSession('hydrate-race', 'race');
+      resolveHistory([{ role: 'user', content: 'Must not reappear' }]);
+      await activation;
+      assert.deepStrictEqual((await store.getSession('hydrate-race', 'race'))?.messages, []);
+    } finally {
+      Object.defineProperty(Config, 'section', sectionDescriptor);
+      StateManager.instance.setActiveWorkspace(initialWorkspaceSlug);
+    }
   });
 
   test('lists threads from array or object workspace details and falls back only when empty or missing', async () => {

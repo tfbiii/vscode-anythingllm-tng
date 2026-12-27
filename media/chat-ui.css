@@ -93,7 +93,7 @@ body.accent-pink    { --llm-accent: #db2777; }
 .logo-icon { font-size: 16px; }
 .logo-text { color: var(--vscode-foreground, #cccccc); }
 
-.workspace-select {
+.workspace-select, .thread-select {
   flex: 1;
   min-width: 120px;
   max-width: 320px;
@@ -107,8 +107,8 @@ body.accent-pink    { --llm-accent: #db2777; }
   cursor: pointer;
   outline: none;
 }
-.workspace-select:hover { background-color: var(--vscode-list-hoverBackground, #2a2d2e); }
-.workspace-select:focus { border-color: var(--vscode-focusBorder, #007fd4); }
+.workspace-select:hover, .thread-select:hover { background-color: var(--vscode-list-hoverBackground, #2a2d2e); }
+.workspace-select:focus, .thread-select:focus { border-color: var(--vscode-focusBorder, #007fd4); }
 
 .header-actions {
   display: flex;
@@ -1169,8 +1169,15 @@ body.accent-pink    { --llm-accent: #db2777; }
 }
 
 /* RESPONSIVE */
+@media (max-width: 800px) {
+  .header { flex-wrap: wrap; gap: 8px; }
+  .header-left { flex-basis: 100%; }
+  .header-actions { flex-wrap: wrap; }
+}
 @media (max-width: 500px) {
   .header-left .logo-text { display: none; }
+  .header-left { gap: 6px; }
+  .workspace-select, .thread-select { min-width: 0; }
   .command-bar { padding: 6px 8px; }
   .cmd-btn span:not(.cmd-icon) { display: none; }
   .cmd-btn { padding: 5px 8px; }

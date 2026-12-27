@@ -317,6 +317,11 @@
           "default": "",
           "description": "Default workspace slug used when the user hasn't picked one."
         },
+        "anythingllm.hydrateThreadHistory": {
+          "type": "boolean",
+          "default": false,
+          "description": "Import server chat history when selecting a thread that has no local history. Existing or cleared local sessions are never overwritten."
+        },
         "anythingllm.chatMode": {
           "type": "string",
           "enum": [

@@ -7,6 +7,7 @@ import { StateManager } from './state';
 import type { WorkspaceTreeDataProvider, ThreadTreeDataProvider } from './treeViews';
 import { Telemetry } from './telemetry';
 import { DONATE_LINKS } from './donateConfig';
+import type { ChatPanelProvider } from './chatPanel';
 
 /**
  * Registration of all extension commands.
@@ -16,7 +17,8 @@ export function registerCommands(
   client: AnythingLLMClient,
   secrets: SecretStore,
   workspaceTree: WorkspaceTreeDataProvider,
-  threadTree: ThreadTreeDataProvider
+  threadTree: ThreadTreeDataProvider,
+  chatPanel: ChatPanelProvider
 ): void {
   // ─── anythingllm.setApiKey ───────────────────────────────────────────────
   context.subscriptions.push(
@@ -117,7 +119,7 @@ export function registerCommands(
           }
         }
 
-        StateManager.instance.setActiveWorkspace(slug);
+        if (!(await chatPanel.activateThread(slug, StateManager.instance.getActiveThreadSlug(slug)))) return;
         vscode.window.showInformationMessage(
           `✅ Active workspace: ${name ?? slug}`
         );
@@ -129,9 +131,11 @@ export function registerCommands(
 
   // ─── anythingllm.refreshWorkspaces ───────────────────────────────────────
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.refreshWorkspaces', () => {
+    vscode.commands.registerCommand('anythingllm.refreshWorkspaces', async () => {
       workspaceTree.refresh();
       threadTree.refresh();
+      const slug = StateManager.instance.activeWorkspaceSlug;
+      if (slug) await chatPanel.refreshThreads(slug);
     })
   );
 
@@ -258,8 +262,9 @@ export function registerCommands(
         prompt: 'Thread name',
         placeHolder: 'e.g. Login feature discussion',
       });
+      if (name === undefined) return;
       try {
-        const thread = await client.createThread(slug, name ?? 'New Thread');
+        const thread = await chatPanel.createAndActivateThread(slug, name.trim() || 'New Thread');
         vscode.window.showInformationMessage(
           `✅ Thread created: ${thread.name} (slug: ${thread.slug.slice(0, 8)}...)`
         );

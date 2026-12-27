@@ -14,6 +14,7 @@
 The following paths are relative to the configured API base URL:
 
 - List threads with `GET /v1/workspace/{slug}` and read `workspace[0].threads` or `workspace.threads`. Never use `/v1/workspace/{slug}/threads`.
+- Closes #7: optional thread history hydration uses `GET /v1/workspace/{slug}/thread/{threadSlug}/chats`; keep it opt-in and never overwrite an existing or cleared local session.
 - Stream chat with `POST /v1/workspace/{slug}/thread/{threadSlug}/stream-chat`, or `POST /v1/workspace/{slug}/stream-chat` for the `default` thread.
 - Reset LLM context with `POST .../chat` and `{ "message": "", "mode": "chat", "reset": true }`; there is no `DELETE .../chats` endpoint.
 - AnythingLLM v1 ignores client-sent `history` on `/stream-chat`. Server-side memory is controlled by workspace `openAiHistory`, updated with `POST /v1/workspace/{slug}/update`.
@@ -26,6 +27,7 @@ The following paths are relative to the configured API base URL:
 - Preserve strict Windows/POSIX workspace path containment in `src/agentTools.ts`.
 - Keep existing `anythingllm.*` command IDs and configuration keys unchanged.
 - Store chat transcripts under `globalStorageUri/history/` and agent run audit records under `globalStorageUri/agent-runs/`; do not put transcripts or agent steps in `globalState`. Migrate legacy histories only after verifying their files.
+- Keep the panel's thread dropdown and sidebar selection synchronized with Extension Host state; scope drafts and local histories by workspace and thread.
 - Closes #6: use `contributes.languageModelTools` and `vscode.lm.registerTool` for VS Code Chat integration, not the deprecated `@anythingllm` participant. Preserve the webview on VS Code 1.90-1.94; native tools require 1.95 or newer.
 
 ## Issue & Change Documentation Policy

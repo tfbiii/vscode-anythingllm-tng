@@ -294,6 +294,25 @@ export class HistoryStore {
     return sessions.find((s) => s.id === activeId);
   }
 
+  async importServerHistoryIfMissing(workspaceSlug: string, threadSlug: string, messages: ChatMessage[]): Promise<boolean> {
+    if (!messages.length) return false;
+    return this.mutate(async () => {
+      if ((await this.listSessions(workspaceSlug, threadSlug)).length) return false;
+      const session: ChatSession = {
+        id: this.generateId(),
+        workspaceSlug,
+        threadSlug,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        title: 'Imported server history',
+        messages: messages.slice(-MAX_MESSAGES_PER_SESSION),
+      };
+      await this.saveSessions(workspaceSlug, threadSlug, [session]);
+      await this.setActiveSession(workspaceSlug, session.id, threadSlug);
+      return true;
+    });
+  }
+
   // ─────────────────────────────────────────────────────────────────────────────
   // Export
   // ─────────────────────────────────────────────────────────────────────────────

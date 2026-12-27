@@ -27,6 +27,8 @@
     threads: [],
     threadDrafts: {},
     isStreaming: false,
+    selectionPending: 0,
+    nextSelectionId: 0,
     agentMode: false,
     currentAssistantMessageEl: null,
     currentAssistantText: '',
@@ -65,6 +67,7 @@
   const els = {
     body: document.body,
     workspaceSelect: $('#workspace-select'),
+    threadSelect: $('#thread-select'),
     btnAgent: $('#btn-agent'),
     btnNewThread: $('#btn-new-thread'),
     btnUpload: $('#btn-upload'),
@@ -226,6 +229,10 @@
       saveCurrentDraft();
       state.activeWorkspaceSlug = workspaceSlug;
       state.activeThreadSlug = nextThreadSlug;
+      if (workspaceChanged) state.threads = [];
+      if (els.messages) els.messages.innerHTML = '';
+      state.currentAssistantMessageEl = null;
+      state.agentSteps.clear();
       if (els.input) {
         els.input.value = state.threadDrafts[conversationKey(workspaceSlug, nextThreadSlug)] || '';
         autoResize();
@@ -236,6 +243,7 @@
       state.activeThreadSlug = nextThreadSlug;
     }
     persistUiState();
+    renderThreads();
     if (workspaceChanged && !els.settingsModal.classList.contains('hidden')) {
       loadWorkspaceChatHistory();
     }
@@ -397,11 +405,12 @@
     els.btnSend.classList.toggle('hidden', isStreaming);
     els.btnStop.classList.toggle('hidden', !isStreaming);
     els.input.disabled = false;
+    updateActionButtons();
   }
 
   function sendMessage() {
     const text = els.input.value.trim();
-    if (!text || state.isStreaming) return;
+    if (!text || state.isStreaming || state.selectionPending) return;
 
     if (!state.activeWorkspaceSlug) {
       appendMessage('error', '⚠️ Please select a workspace before sending a chat.');
@@ -416,6 +425,7 @@
     // Show user message (RIGHT aligned via CSS class .role-user)
     const cmd = state.agentMode ? 'agent' : state.activeCommand;
     appendMessage('user', text, cmd);
+    setStreaming(true);
 
     // Clear input
     els.input.value = '';
@@ -430,6 +440,7 @@
         command: state.activeCommand,
         workspaceSlug: state.activeWorkspaceSlug,
         threadSlug: state.activeThreadSlug,
+        expectedThreadSlug: state.activeThreadSlug,
         agentMode: state.agentMode,
         images: state.pendingImages && state.pendingImages.length > 0 ? state.pendingImages : undefined,
       },
@@ -470,6 +481,7 @@
             ? `Base URL: ${msg.payload.baseUrl}`
             : '';
         }
+        updateActionButtons();
         break;
 
       case 'workspacesList':
@@ -484,10 +496,33 @@
 
       case 'activeThread':
         setActiveConversation(msg.payload.workspaceSlug, msg.payload.threadSlug);
+        updateActionButtons();
+        break;
+
+      case 'selectionCompleted':
+        if (state.selectionPending && msg.payload.requestId === state.selectionPending) {
+          state.selectionPending = 0;
+          updateActionButtons();
+        }
         break;
 
       case 'threadsList':
+        if (msg.payload.workspaceSlug !== state.activeWorkspaceSlug) break;
         state.threads = msg.payload.threads;
+        renderThreads();
+        break;
+
+      case 'threadListError':
+        if (msg.payload.workspaceSlug === state.activeWorkspaceSlug) {
+          appendMessage('error', 'Could not refresh threads. Showing locally known threads.');
+        }
+        break;
+
+      case 'threadHistoryError':
+        if (msg.payload.workspaceSlug === state.activeWorkspaceSlug &&
+            msg.payload.threadSlug === state.activeThreadSlug) {
+          appendMessage('error', 'Could not import server history. Showing local history.');
+        }
         break;
 
       case 'agentStart':
@@ -600,6 +635,19 @@
       case 'chatError':
         setStreaming(false);
         hideProgress();
+        if (msg.payload.restoreDraft) {
+          const draft = msg.payload.restoreDraft;
+          const key = conversationKey(draft.workspaceSlug, draft.threadSlug);
+          const isActive = draft.workspaceSlug === state.activeWorkspaceSlug &&
+            draft.threadSlug === state.activeThreadSlug;
+          const current = isActive ? els.input.value : state.threadDrafts[key] || '';
+          state.threadDrafts[key] = current ? `${draft.text}\n${current}` : draft.text;
+          if (isActive) {
+            els.input.value = state.threadDrafts[key];
+            autoResize();
+          }
+          persistUiState();
+        }
         if (state.currentAssistantMessageEl) {
           // Keep partial output, just remove cursor
           state.currentAssistantMessageEl.querySelector('.message-body').classList.remove('streaming-cursor');
@@ -628,12 +676,13 @@
         break;
 
       case 'threadCreated':
-        if (msg.payload.slug) {
+        if (msg.payload.slug && msg.payload.workspaceSlug === state.activeWorkspaceSlug &&
+            msg.payload.slug === state.activeThreadSlug) {
           state.threads = state.threads.filter((thread) => thread.slug !== msg.payload.slug);
           state.threads.push({ slug: msg.payload.slug, name: msg.payload.name });
-          setActiveConversation(msg.payload.workspaceSlug || state.activeWorkspaceSlug, msg.payload.slug);
+          renderThreads();
+          appendMessage('system', `🧵 New thread created: ${msg.payload.name}`);
         }
-        appendMessage('system', `🧵 New thread created: ${msg.payload.name}`);
         break;
 
       case 'editorContext':
@@ -806,20 +855,38 @@
         `<option value="${w.slug}"${w.slug === activeSlug ? ' selected' : ''}>${escapeHtml(w.name)} (${w.documents} docs)</option>`
       ).join('');
     if (activeSlug) {
-      setActiveConversation(activeSlug, state.activeThreadSlug);
+      els.workspaceSelect.value = activeSlug;
     } else if (workspaces.length > 0 && !state.activeWorkspaceSlug) {
       vscode.postMessage({ type: 'selectWorkspace', payload: { slug: workspaces[0].slug } });
-      setActiveConversation(workspaces[0].slug, 'default');
-      els.workspaceSelect.value = workspaces[0].slug;
     }
     updateActionButtons();
   }
 
   function updateActionButtons() {
     const enabled = !!state.activeWorkspaceSlug && state.authOk;
-    setDisabled(els.btnNewThread, !enabled);
+    setDisabled(els.workspaceSelect, state.isStreaming || !!state.selectionPending);
+    setDisabled(els.threadSelect, !enabled || state.isStreaming || !!state.selectionPending);
+    setDisabled(els.btnSend, !!state.selectionPending);
+    setDisabled(els.btnNewThread, !enabled || state.isStreaming || !!state.selectionPending);
     setDisabled(els.btnUpload, !enabled);
     setDisabled(els.btnSearch, !enabled);
+  }
+
+  function renderThreads() {
+    if (!els.threadSelect) return;
+    const threads = new Map([['default', 'Default']]);
+    for (const thread of state.threads) {
+      if (thread.slug !== 'default') threads.set(thread.slug, thread.name || thread.slug);
+    }
+    if (!threads.has(state.activeThreadSlug)) threads.set(state.activeThreadSlug, state.activeThreadSlug);
+    els.threadSelect.innerHTML = '';
+    for (const [slug, name] of threads) {
+      const option = document.createElement('option');
+      option.value = slug;
+      option.textContent = name;
+      els.threadSelect.appendChild(option);
+    }
+    els.threadSelect.value = state.activeThreadSlug;
   }
 
   function renderSearchResults(results) {
@@ -1672,8 +1739,21 @@
   on(els.workspaceSelect, 'change', (e) => {
     const slug = e.target.value;
     if (slug) {
-      vscode.postMessage({ type: 'selectWorkspace', payload: { slug } });
+      state.selectionPending = ++state.nextSelectionId;
+      updateActionButtons();
+      vscode.postMessage({ type: 'selectWorkspace', payload: { slug, requestId: state.selectionPending } });
     }
+    els.workspaceSelect.value = state.activeWorkspaceSlug;
+  });
+
+  on(els.threadSelect, 'change', (e) => {
+    const threadSlug = e.target.value;
+    if (state.activeWorkspaceSlug && threadSlug && !state.isStreaming) {
+      state.selectionPending = ++state.nextSelectionId;
+      updateActionButtons();
+      vscode.postMessage({ type: 'selectThread', payload: { workspaceSlug: state.activeWorkspaceSlug, threadSlug, requestId: state.selectionPending } });
+    }
+    els.threadSelect.value = state.activeThreadSlug;
   });
 
   // Command buttons

@@ -57,25 +57,56 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     Logger.warn('VS Code 1.95 or newer is required for AnythingLLM language model tools.');
   }
 
+  const chatPanel = ChatPanelProvider.getInstance(context, client, secrets, historyStore);
+
   // ─── Commands ──────────────────────────────────────────────────────────
   registerCommands(
     context,
     client,
     secrets,
     workspaceTreeProvider,
-    threadTreeProvider
+    threadTreeProvider,
+    chatPanel
   );
 
   // ─── Chat Panel (Webview) ──────────────────────────────────────────────
-  const chatPanel = ChatPanelProvider.getInstance(context, client, secrets, historyStore);
+  let revealingThread = false;
+  let selectionSync: Promise<void> = Promise.resolve();
+  const syncThreadSelection = () => {
+    selectionSync = selectionSync.then(async () => {
+      if (!threadView.visible) return;
+      const workspaceSlug = StateManager.instance.activeWorkspaceSlug;
+      const threadSlug = StateManager.instance.getActiveThreadSlug(workspaceSlug);
+      if (!workspaceSlug || threadView.selection.some((item) => item.workspaceSlug === workspaceSlug && item.slug === threadSlug)) return;
+      const items = await threadTreeProvider.getChildren();
+      if (!threadView.visible || workspaceSlug !== StateManager.instance.activeWorkspaceSlug ||
+          threadSlug !== StateManager.instance.getActiveThreadSlug(workspaceSlug)) return;
+      const item = items.find((candidate) => candidate.slug === threadSlug);
+      if (!item) return;
+      revealingThread = true;
+      try {
+        await threadView.reveal(item, { select: true, focus: false });
+      } finally {
+        revealingThread = false;
+      }
+    }).catch((err: unknown) => Logger.warn('Failed to synchronize thread selection', err));
+  };
   context.subscriptions.push(
     threadView.onDidChangeSelection(({ selection }) => {
       const thread = selection[0];
-      if (thread) {
-        void chatPanel.activateThread(thread.workspaceSlug, thread.slug);
+      if (thread && !revealingThread &&
+          thread.workspaceSlug === StateManager.instance.activeWorkspaceSlug &&
+          thread.slug !== StateManager.instance.getActiveThreadSlug(thread.workspaceSlug)) {
+        void chatPanel.activateThread(thread.workspaceSlug, thread.slug).then((activated) => {
+          if (!activated) syncThreadSelection();
+        }).catch((err: unknown) => Logger.warn('Failed to activate thread', err));
       }
     })
   );
+  context.subscriptions.push(threadView.onDidChangeVisibility(({ visible }) => {
+    if (visible) syncThreadSelection();
+  }));
+  syncThreadSelection();
   context.subscriptions.push(
     vscode.commands.registerCommand('anythingllm.openChatPanel', () => {
       chatPanel.show();
@@ -197,10 +228,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     StateManager.instance.onDidChangeWorkspace((slug) => {
       Logger.info(`Active workspace changed: ${slug}`);
       threadTreeProvider.refresh();
+      syncThreadSelection();
     })
   );
   context.subscriptions.push(
-    StateManager.instance.onDidChangeThread(() => threadTreeProvider.refresh())
+    StateManager.instance.onDidChangeThread(() => {
+      threadTreeProvider.refresh();
+      syncThreadSelection();
+    })
   );
 
   // ─── Auto-load workspace list if API key already present ───────────────

@@ -12,17 +12,17 @@ import { McpClient } from './mcpClient';
 import { AgentRunHistory } from './agentRunHistory';
 import { resetPermissions } from './agentPermissions';
 import { toNativeToolDefinitions } from './agentTools';
-import type { ChatStreamChunk, VectorSearchResult, ChatMessage, AgentRunRecord } from './types';
+import type { AnythingLLMThread, ChatStreamChunk, VectorSearchResult, ChatMessage, AgentRunRecord } from './types';
 
 /**
  * Message protocol between the webview and extension host.
  */
 type InboundMessage =
-  | { type: 'sendMessage'; payload: { message: string; command: string; workspaceSlug: string; threadSlug?: string; agentMode: boolean; images?: Array<{ name: string; mediaType: string; data: string }> } }
+  | { type: 'sendMessage'; payload: { message: string; command: string; workspaceSlug: string; threadSlug?: string; expectedThreadSlug?: string; agentMode: boolean; images?: Array<{ name: string; mediaType: string; data: string }> } }
   | { type: 'cancelRequest' }
   | { type: 'getWorkspaces' }
-  | { type: 'selectWorkspace'; payload: { slug: string } }
-  | { type: 'selectThread'; payload: { workspaceSlug: string; threadSlug: string } }
+  | { type: 'selectWorkspace'; payload: { slug: string; requestId?: number } }
+  | { type: 'selectThread'; payload: { workspaceSlug: string; threadSlug: string; requestId?: number } }
   | { type: 'uploadActiveFile'; payload: { workspaceSlug: string } }
   | { type: 'vectorSearch'; payload: { query: string; workspaceSlug: string } }
   | { type: 'newThread'; payload: { workspaceSlug: string } }
@@ -99,6 +99,9 @@ export class ChatPanelProvider {
   private agentRunHistory: AgentRunHistory;
   private currentMessageId: string | null = null;
   private currentReasoning: string = '';
+  private threadListRequest = 0;
+  private conversationRevision = 0;
+  private requestInProgress = false;
 
   constructor(
     private context: vscode.ExtensionContext,
@@ -180,19 +183,53 @@ export class ChatPanelProvider {
         type: 'activeWorkspace',
         payload: { slug, threadSlug: StateManager.instance.getActiveThreadSlug(slug) },
       });
+      if (hasKey) await this.refreshThreads(slug);
     }
     await this.sendSettings();
-    await this.pushHistory();
+    await this.loadThreadHistory(slug, slug ? StateManager.instance.getActiveThreadSlug(slug) : 'default');
+  }
+
+  private async loadThreadHistory(workspaceSlug: string, threadSlug: string): Promise<void> {
+    const revision = this.conversationRevision;
+    await this.pushHistory(workspaceSlug, threadSlug);
+    if (!workspaceSlug || threadSlug === 'default' ||
+        revision !== this.conversationRevision ||
+        !Config.section.get<boolean>('hydrateThreadHistory', false) ||
+        await this.historyStore.getSession(workspaceSlug, threadSlug)) return;
+    try {
+      const history = await this.client.getThreadChats(workspaceSlug, threadSlug);
+      if (revision !== this.conversationRevision) return;
+      const messages: ChatMessage[] = history.map((entry) => ({
+        id: newMessageId(),
+        role: entry.role,
+        content: entry.content,
+        timestamp: typeof entry.sentAt === 'number' && Number.isFinite(entry.sentAt)
+          ? (entry.sentAt < 1e12 ? entry.sentAt * 1000 : entry.sentAt)
+          : Date.now(),
+      }));
+      if (await this.historyStore.importServerHistoryIfMissing(workspaceSlug, threadSlug, messages) &&
+          revision === this.conversationRevision) {
+        await this.pushHistory(workspaceSlug, threadSlug);
+      }
+    } catch (err) {
+      Logger.warn('Failed to import thread history; using local history', err);
+      this.send({ type: 'threadHistoryError', payload: { workspaceSlug, threadSlug } });
+    }
   }
 
   private async pushHistory(workspaceSlug?: string, threadSlug?: string): Promise<void> {
+    const revision = this.conversationRevision;
     const slug = workspaceSlug ?? StateManager.instance.activeWorkspaceSlug;
     if (!slug) {
+      if (StateManager.instance.activeWorkspaceSlug) return;
       this.send({ type: 'historyLoaded', payload: { messages: [] } });
       return;
     }
     const activeThreadSlug = threadSlug ?? StateManager.instance.getActiveThreadSlug(slug);
     const session = await this.historyStore.getSession(slug, activeThreadSlug);
+    if (revision !== this.conversationRevision ||
+        slug !== StateManager.instance.activeWorkspaceSlug ||
+        activeThreadSlug !== StateManager.instance.getActiveThreadSlug(slug)) return;
     this.send({
       type: 'historyLoaded',
       payload: {
@@ -239,21 +276,18 @@ export class ChatPanelProvider {
         case 'getWorkspaces':
           await this.refreshWorkspaces();
           break;
-        case 'selectWorkspace':
-          StateManager.instance.setActiveWorkspace(msg.payload.slug);
-          this.send({
-            type: 'activeWorkspace',
-            payload: {
-              slug: msg.payload.slug,
-              threadSlug: StateManager.instance.getActiveThreadSlug(msg.payload.slug),
-            },
-          });
-          await this.refreshThreads(msg.payload.slug);
-          await this.pushHistory(msg.payload.slug);
+        case 'selectWorkspace': {
+          const activation = this.activateThread(msg.payload.slug, StateManager.instance.getActiveThreadSlug(msg.payload.slug));
+          this.send({ type: 'selectionCompleted', payload: { requestId: msg.payload.requestId } });
+          await activation;
           break;
-        case 'selectThread':
-          await this.activateThread(msg.payload.workspaceSlug, msg.payload.threadSlug);
+        }
+        case 'selectThread': {
+          const activation = this.activateThread(msg.payload.workspaceSlug, msg.payload.threadSlug);
+          this.send({ type: 'selectionCompleted', payload: { requestId: msg.payload.requestId } });
+          await activation;
           break;
+        }
         case 'uploadActiveFile':
           await this.handleUploadFile(msg.payload.workspaceSlug);
           break;
@@ -415,11 +449,26 @@ export class ChatPanelProvider {
   // Send message handler (with history persistence)
   // ─────────────────────────────────────────────────────────────────────────────
 
-  private async handleSendMessage(payload: {
+  private async handleSendMessage(payload: Extract<InboundMessage, { type: 'sendMessage' }>['payload']): Promise<void> {
+    if (this.requestInProgress) {
+      this.send({ type: 'chatError', payload: { message: 'A response is already in progress.' } });
+      return;
+    }
+    this.requestInProgress = true;
+    this.conversationRevision = (this.conversationRevision ?? 0) + 1;
+    try {
+      await this.sendMessageToActiveThread(payload);
+    } finally {
+      this.requestInProgress = false;
+    }
+  }
+
+  private async sendMessageToActiveThread(payload: {
     message: string;
     command: string;
     workspaceSlug: string;
     threadSlug?: string;
+    expectedThreadSlug?: string;
     agentMode: boolean;
     images?: Array<{ name: string; mediaType: string; data: string }>;
   }): Promise<void> {
@@ -432,7 +481,19 @@ export class ChatPanelProvider {
       return;
     }
 
-    StateManager.instance.setActiveWorkspace(payload.workspaceSlug);
+    if (payload.workspaceSlug !== StateManager.instance.activeWorkspaceSlug ||
+        (payload.expectedThreadSlug !== undefined &&
+         payload.expectedThreadSlug !== StateManager.instance.getActiveThreadSlug(payload.workspaceSlug))) {
+      this.send({
+        type: 'chatError',
+        payload: {
+          message: 'The active conversation changed. Your message text was restored to its draft.' +
+            (payload.images?.length ? ' Reattach images before sending.' : ''),
+          restoreDraft: { workspaceSlug: payload.workspaceSlug, threadSlug: payload.expectedThreadSlug ?? payload.threadSlug ?? 'default', text: payload.message },
+        },
+      });
+      return;
+    }
     // The Extension Host owns the authoritative active thread. Use it for both
     // /ask and /agent so stale or missing webview payloads cannot fall back to default.
     const threadSlug = StateManager.instance.getActiveThreadSlug(payload.workspaceSlug);
@@ -919,16 +980,23 @@ export class ChatPanelProvider {
     }
   }
 
-  private async refreshThreads(workspaceSlug: string): Promise<void> {
+  async refreshThreads(workspaceSlug: string): Promise<void> {
+    if (workspaceSlug !== StateManager.instance.activeWorkspaceSlug) return;
+    const request = this.threadListRequest = (this.threadListRequest ?? 0) + 1;
+    let threads: AnythingLLMThread[] = [];
     try {
-      const threads = await this.client.listThreads(workspaceSlug);
-      this.send({
-        type: 'threadsList',
-        payload: { threads: threads.map((t) => ({ slug: t.slug, name: t.name })) },
-      });
-    } catch {
-      // silent
+      threads = await this.client.listThreads(workspaceSlug);
+    } catch (err) {
+      Logger.warn('Failed to refresh threads', err);
+      if (request === this.threadListRequest && workspaceSlug === StateManager.instance.activeWorkspaceSlug) {
+        this.send({ type: 'threadListError', payload: { workspaceSlug } });
+      }
     }
+    if (request !== this.threadListRequest || workspaceSlug !== StateManager.instance.activeWorkspaceSlug) return;
+    this.send({
+      type: 'threadsList',
+      payload: { workspaceSlug, threads: StateManager.instance.mergeThreads(workspaceSlug, threads).map((t) => ({ slug: t.slug, name: t.name })) },
+    });
   }
 
   private async handleUploadFile(workspaceSlug: string): Promise<void> {
@@ -1001,23 +1069,43 @@ export class ChatPanelProvider {
     }
   }
 
-  async activateThread(workspaceSlug: string, threadSlug: string): Promise<void> {
+  async activateThread(workspaceSlug: string, threadSlug: string): Promise<boolean> {
+    threadSlug = threadSlug || 'default';
+    const currentWorkspace = StateManager.instance.activeWorkspaceSlug;
+    if (this.requestInProgress && (workspaceSlug !== currentWorkspace ||
+        threadSlug !== StateManager.instance.getActiveThreadSlug(currentWorkspace))) {
+      void vscode.window.showWarningMessage('Wait for the current response to finish or stop it before switching conversations.');
+      this.send({ type: 'activeWorkspace', payload: { slug: currentWorkspace, threadSlug: StateManager.instance.getActiveThreadSlug(currentWorkspace) } });
+      this.send({ type: 'activeThread', payload: { workspaceSlug: currentWorkspace, threadSlug: StateManager.instance.getActiveThreadSlug(currentWorkspace) } });
+      return false;
+    }
+    if (this.requestInProgress) return true;
+    this.conversationRevision = (this.conversationRevision ?? 0) + 1;
     StateManager.instance.setActiveWorkspace(workspaceSlug);
     StateManager.instance.setActiveThread(workspaceSlug, threadSlug);
     this.send({ type: 'activeWorkspace', payload: { slug: workspaceSlug, threadSlug } });
     this.send({ type: 'activeThread', payload: { workspaceSlug, threadSlug } });
-    await this.refreshThreads(workspaceSlug);
-    await this.pushHistory(workspaceSlug, threadSlug);
+    await Promise.all([this.refreshThreads(workspaceSlug), this.loadThreadHistory(workspaceSlug, threadSlug)]);
+    return true;
   }
 
-  async createAndActivateThread(workspaceSlug: string, name: string): Promise<void> {
+  async createAndActivateThread(workspaceSlug: string, name: string): Promise<AnythingLLMThread> {
+    if (this.requestInProgress) throw new Error('Wait for the current response to finish or stop it before creating a thread.');
+    const previousWorkspace = StateManager.instance.activeWorkspaceSlug;
+    const previousThread = StateManager.instance.getActiveThreadSlug(previousWorkspace);
     const thread = await this.client.createThread(workspaceSlug, name || 'New Thread');
     StateManager.instance.rememberThread(workspaceSlug, thread);
+    if (StateManager.instance.activeWorkspaceSlug !== previousWorkspace ||
+        StateManager.instance.getActiveThreadSlug(previousWorkspace) !== previousThread) {
+      if (StateManager.instance.activeWorkspaceSlug === workspaceSlug) await this.refreshThreads(workspaceSlug);
+      return thread;
+    }
     await this.activateThread(workspaceSlug, thread.slug);
-    this.send({
-      type: 'threadCreated',
-      payload: { workspaceSlug, slug: thread.slug, name: thread.name },
-    });
+    if (StateManager.instance.activeWorkspaceSlug === workspaceSlug &&
+        StateManager.instance.getActiveThreadSlug(workspaceSlug) === thread.slug) {
+      this.send({ type: 'threadCreated', payload: { workspaceSlug, slug: thread.slug, name: thread.name } });
+    }
+    return thread;
   }
 
   async clearActiveThread(): Promise<boolean> {
@@ -1289,6 +1377,9 @@ export class ChatPanelProvider {
         </div>
         <select id="workspace-select" class="workspace-select" title="Select workspace">
           <option value="">— Select Workspace —</option>
+        </select>
+        <select id="thread-select" class="thread-select" title="Select thread" aria-label="Select thread" disabled>
+          <option value="default">Default</option>
         </select>
       </div>
       <div class="header-actions">
