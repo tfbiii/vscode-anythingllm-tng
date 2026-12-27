@@ -91,6 +91,7 @@ type ReActArgumentsResult =
 export interface SuccessfulTerminalExecEntry {
   iteration: number;
   emptyStdout: boolean;
+  hasStderr: boolean;
 }
 
 export function normalizeMaxIterations(value: number | undefined, fallback = MAX_ITERATIONS_DEFAULT): number {
@@ -216,11 +217,23 @@ export function hasEmptyTerminalStdout(output: string, structured: unknown): boo
       'stdoutEmpty' in structured && structured.stdoutEmpty === true) {
     return true;
   }
+
   const marker = /(?:^|\r?\n)STDOUT:\s*/i.exec(output);
   if (!marker) return true;
   const rest = output.slice(marker.index + marker[0].length);
   const stdout = rest.split(/\r?\n(?:STDERR:|Exit code:)/i, 1)[0].trim();
   return stdout.length === 0 || /^\(empty\)$/i.test(stdout);
+}
+
+function hasTerminalStderr(output: string, structured: unknown): boolean {
+  if (structured && typeof structured === 'object' && !Array.isArray(structured) &&
+      'stderrEmpty' in structured && typeof structured.stderrEmpty === 'boolean') {
+    return !structured.stderrEmpty;
+  }
+  const marker = /(?:^|\r?\n)STDERR:[ \t]*/i.exec(output);
+  if (!marker) return false;
+  const stderr = output.slice(marker.index + marker[0].length).split(/\r?\n(?:STDOUT:|Exit code:)/i, 1)[0].trim();
+  return !!stderr && !/^\(empty\)$/i.test(stderr);
 }
 
 export class ReActFailureGuards {
@@ -937,7 +950,7 @@ Rules:
         : undefined;
       const previousTerminalCall = previousExactTerminalCall ?? previousVariantTerminalCall;
       const repeatedTerminalHint = previousTerminalCall
-        ? `Repeated terminal_exec skipped: this ${previousVariantTerminalCall ? 'equivalent command variant' : 'identical command'} already succeeded in iteration ${previousTerminalCall.iteration} with unchanged workspace state. ${previousTerminalCall.emptyStdout ? 'The command produced no output (its stdout was empty), so changing only the wrapper or path spelling will not produce output. ' : ''}Do not retry with wrapper or path spelling variants. Change the command meaningfully or edit workspace files with file_write before retrying.`
+        ? `Repeated terminal_exec skipped: this ${previousVariantTerminalCall ? 'equivalent command variant' : 'identical command'} already succeeded in iteration ${previousTerminalCall.iteration} with unchanged workspace state. ${previousTerminalCall.emptyStdout ? (previousTerminalCall.hasStderr ? 'STDOUT was empty; see STDERR in the previous result. ' : 'The command produced no output (its stdout was empty), so changing only the wrapper or path spelling will not produce output. ') : ''}Do not retry with wrapper or path spelling variants. Change the command meaningfully or edit workspace files with file_write before retrying.`
         : undefined;
       let result: {
         ok: boolean;
@@ -1004,6 +1017,7 @@ Rules:
         const entry: SuccessfulTerminalExecEntry = {
           iteration: iter,
           emptyStdout: hasEmptyTerminalStdout(result.output, result.structured),
+          hasStderr: hasTerminalStderr(result.output, result.structured),
         };
         successfulTerminalExecs.set(normalizedCommandKey, entry);
         successfulTerminalVariants.set(normalizedVariantKey, entry);

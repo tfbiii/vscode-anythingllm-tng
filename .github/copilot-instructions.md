@@ -24,6 +24,7 @@ The following paths are relative to the configured API base URL:
 
 - Keep the UI English-only and use explicit `en-US` formatting.
 - Use native VS Code dialogs, not webview `prompt()` or `confirm()`.
+- Closes #8: direct `/agent <goal>` and agent follow-ups must retain agent routing and tags; strip ANSI/VT codes from terminal output and gate permission/outcome notifications on VS Code being unfocused.
 - Preserve strict Windows/POSIX workspace path containment in `src/agentTools.ts`.
 - Keep existing `anythingllm.*` command IDs and configuration keys unchanged.
 - Store chat transcripts under `globalStorageUri/history/` and agent run audit records under `globalStorageUri/agent-runs/`; do not put transcripts or agent steps in `globalState`. Migrate legacy histories only after verifying their files.

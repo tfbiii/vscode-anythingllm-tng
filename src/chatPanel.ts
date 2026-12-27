@@ -472,6 +472,17 @@ export class ChatPanelProvider {
     agentMode: boolean;
     images?: Array<{ name: string; mediaType: string; data: string }>;
   }): Promise<void> {
+    const originalMessage = payload.message;
+    if (/^\/agent(?:\s+|$)/i.test(payload.message.trim())) {
+      payload = {
+        ...payload,
+        message: payload.message.trim().replace(/^\/agent(?:\s+|$)/i, '').trim(),
+        command: 'agent',
+        agentMode: true,
+      };
+    } else if (payload.agentMode && payload.command !== 'agent') {
+      payload = { ...payload, command: 'agent' };
+    }
     if (!payload.workspaceSlug) {
       this.send({ type: 'chatError', payload: { message: 'Please select a workspace first.' } });
       return;
@@ -489,7 +500,7 @@ export class ChatPanelProvider {
         payload: {
           message: 'The active conversation changed. Your message text was restored to its draft.' +
             (payload.images?.length ? ' Reattach images before sending.' : ''),
-          restoreDraft: { workspaceSlug: payload.workspaceSlug, threadSlug: payload.expectedThreadSlug ?? payload.threadSlug ?? 'default', text: payload.message },
+          restoreDraft: { workspaceSlug: payload.workspaceSlug, threadSlug: payload.expectedThreadSlug ?? payload.threadSlug ?? 'default', text: originalMessage },
         },
       });
       return;
@@ -637,7 +648,8 @@ export class ChatPanelProvider {
    * Run Tier 3 Agent loop with v0.3.0 enhancements.
    */
   private async runAgent(goal: string, workspaceSlug: string, threadSlug: string): Promise<void> {
-    this.abortController = new AbortController();
+    const controller = new AbortController();
+    this.abortController = controller;
 
     this.send({ type: 'agentStart', payload: { goal } });
 
@@ -669,6 +681,7 @@ export class ChatPanelProvider {
 
     let assistantText = '';
     let reasoning = '';
+    let outcome: 'completed' | 'stopped' | 'failed' | undefined;
     let usageRecorded = false;
     const recordTokenUsage = (tokensIn?: number, tokensOut?: number): void => {
       if (usageRecorded) return;
@@ -753,6 +766,7 @@ export class ChatPanelProvider {
               );
               break;
             case 'done': {
+              if (outcome) break;
               const p = event.payload as {
                 sourcesCount?: number;
                 iterations?: number;
@@ -760,6 +774,7 @@ export class ChatPanelProvider {
                 tokensIn?: number;
                 tokensOut?: number;
               };
+              outcome = p.reason === 'loop_detected' ? 'stopped' : 'completed';
               record.iterations = p.iterations ?? record.iterations;
               record.status = 'completed';
               record.terminationReason = p.reason ?? 'completed';
@@ -790,13 +805,15 @@ export class ChatPanelProvider {
               break;
             }
             case 'error': {
-              this.send({ type: 'chatError', payload: event.payload });
+              if (outcome) break;
               const p = event.payload as {
                 message: string;
                 reason?: AgentRunRecord['terminationReason'];
                 tokensIn?: number;
                 tokensOut?: number;
               };
+              outcome = p.reason === 'stream_aborted' ? 'stopped' : 'failed';
+              this.send({ type: 'chatError', payload: event.payload });
               record.terminationReason = p.reason ?? 'failed';
               record.status = record.terminationReason === 'stream_aborted' ? 'cancelled' : 'failed';
               record.endedAt = Date.now();
@@ -809,10 +826,11 @@ export class ChatPanelProvider {
             }
           }
         },
-        this.abortController.signal,
+        controller.signal,
         options
       );
     } catch (err) {
+      outcome = controller.signal.aborted ? 'stopped' : 'failed';
       const msg = err instanceof Error ? err.message : String(err);
       this.send({ type: 'chatError', payload: { message: `Agent error: ${msg}` } });
       record.status = 'failed';
@@ -825,6 +843,11 @@ export class ChatPanelProvider {
       this.agentRunHistory.saveRun(record).catch((e) => Logger.warn('Failed to save partial agent run', e));
     } finally {
       this.abortController = undefined;
+      if (!vscode.window.state.focused) {
+        if (outcome === 'completed') void vscode.window.showInformationMessage('AnythingLLM Agent completed.');
+        else if (outcome === 'stopped') void vscode.window.showWarningMessage('AnythingLLM Agent stopped.');
+        else if (outcome === 'failed') void vscode.window.showErrorMessage('AnythingLLM Agent failed. Open the chat panel for details.');
+      }
     }
   }
 

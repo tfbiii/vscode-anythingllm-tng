@@ -63,6 +63,8 @@ An autonomous AI Agent for complex goals. Instead of chatting directly, the agen
 
 **Tool permission gate**: destructive tools (`file_write`, `terminal_exec`) require explicit user confirmation. Users can **Allow once**, **Always allow this session**, or **Deny**. Run `AnythingLLM: Reset Agent Tool Permissions` to clear approvals.
 
+**Closes #8:** When VS Code is unfocused, permission requests and agent completion, stopping, or failure generate VS Code notifications. Permission prompts still appear regardless of focus.
+
 Workspace file tools accept relative paths or absolute paths inside the first workspace folder, including case-insensitive Windows paths. Paths outside that folder and paths traversing symbolic links are rejected.
 
 **Loop protection**:
@@ -71,12 +73,16 @@ Workspace file tools accept relative paths or absolute paths inside the first wo
 - PowerShell wrapper variants (`powershell` / `powershell.exe` / `pwsh`, profile and execution-policy switches, and equivalent `-File` path spellings) are treated as repeats of an already successful command.
 - Invalid JSON tool arguments receive parser details and guidance to escape backslashes and inner quotes. Three consecutive malformed arguments or blocked calls from repeat-success, repeat-failure, or command-prefix guards terminate early with a `loop_detected` / partial-progress result. Failed read-only calls can be retried after a mutating tool executes.
 - Silent terminal commands are explicit: success shows `STDOUT: (empty)\nExit code: 0`; silent failures show `STDOUT: (empty)\nSTDERR: (empty)\nExit code: <code>`.
+- Terminal output has ANSI/VT control sequences removed; when only `STDERR` has content, repeat-command guidance points to it instead of claiming there was no output.
 - `anythingllm.agentMaxIterations` supports 1–20 iterations (default: 5).
 
 **Usage**:
 - Toggle the 🤖 button in the Chat Panel header, or
 - Pick "Agent" from the slash command palette, or
+- Type `/agent <goal>` directly in the chat input, or
 - `Ctrl/Cmd+Shift+G` for a global toggle
+
+The **Continue** follow-up retains the originating agent mode; ask follow-ups remain in ask mode.
 
 **Example agent goals**:
 - "Find documents about the leave policy and summarize the key points"

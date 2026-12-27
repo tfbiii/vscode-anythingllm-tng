@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- **Closes #8:** Route typed `/agent <goal>` to the agent, preserve the originating mode for follow-ups, strip ANSI/VT terminal output, and distinguish empty stdout from stderr output. Notify about pending tool permissions and agent outcomes only when VS Code is unfocused.
 - **Closes #7:** Add a thread selector synchronized with the sidebar and host state, with workspace/thread-scoped history and drafts. Optional server-history import is disabled by default and never overwrites an existing or cleared local session.
 - **Closes #6:** Replace the deprecated `@anythingllm` participant with native VS Code language model tools for listing workspaces, vector search, workspace/thread chat, and text upload. The TNG Chat Panel remains available; tools require VS Code 1.95 or newer.
 - **#3:** Migrate legacy `globalState` chat transcripts to verified JSON files under `globalStorageUri/history/` before clearing old keys. Agent run audit logs remain under `globalStorageUri/agent-runs/`.

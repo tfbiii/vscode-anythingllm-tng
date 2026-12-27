@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
 import { createHash } from 'crypto';
+import { stripVTControlCharacters } from 'util';
 import { AnythingLLMClient } from './anythingllmClient';
 import { isAnythingLLMError } from './agent';
 import { Logger } from './logger';
@@ -457,17 +458,19 @@ const terminalExecTool: AgentTool = {
         _ctx.signal?.addEventListener('abort', () => child.kill('SIGTERM'), { once: true });
       });
 
+      const stdout = stripVTControlCharacters(result.stdout);
+      const stderr = stripVTControlCharacters(result.stderr);
       let out = '';
-      if (result.stdout.trim()) out += `STDOUT:\n${truncate(result.stdout, 20_000)}\n`;
-      if (result.stderr.trim()) out += `STDERR:\n${truncate(result.stderr, 10_000)}\n`;
-      if (!result.stdout.trim()) out += 'STDOUT: (empty)\n';
-      if (result.code !== 0 && !result.stderr.trim()) out += 'STDERR: (empty)\n';
+      if (stdout.trim()) out += `STDOUT:\n${truncate(stdout, 20_000)}\n`;
+      if (stderr.trim()) out += `STDERR:\n${truncate(stderr, 10_000)}\n`;
+      if (!stdout.trim()) out += 'STDOUT: (empty)\n';
+      if (result.code !== 0 && !stderr.trim()) out += 'STDERR: (empty)\n';
       out += `Exit code: ${result.code}`;
 
       return {
         ok: result.code === 0,
         output: out,
-        structured: { stdoutEmpty: !result.stdout.trim() },
+        structured: { stdoutEmpty: !stdout.trim(), stderrEmpty: !stderr.trim() },
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);

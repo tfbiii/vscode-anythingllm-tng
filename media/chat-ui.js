@@ -21,6 +21,7 @@
   // ──────────────────────────────────────────────────────────────────────────
   const state = {
     activeCommand: 'ask',
+    currentRequestCommand: 'ask',
     activeWorkspaceSlug: '',
     activeThreadSlug: 'default',
     workspaces: [],
@@ -259,6 +260,7 @@
   function createMessageEl(role, content, command) {
     const msg = document.createElement('div');
     msg.className = `message role-${role}`;
+    if (command) msg.dataset.command = command;
 
     const avatar = document.createElement('div');
     avatar.className = 'message-avatar';
@@ -355,7 +357,7 @@
     planEl.innerHTML =
       `<div class="agent-plan-header">🤖 Agent Plan — ${escapeHtml(plan.goal.slice(0, 80))}${plan.goal.length > 80 ? '...' : ''}</div>` +
       `<div class="agent-plan-steps">` +
-      plan.steps.map((s) =>
+      (plan.steps || []).map((s) =>
         `<div class="agent-step pending" data-step-id="${escapeHtml(s.id)}">` +
         `<div class="agent-step-icon">○</div>` +
         `<div class="agent-step-content">` +
@@ -409,8 +411,16 @@
   }
 
   function sendMessage() {
-    const text = els.input.value.trim();
+    let text = els.input.value.trim();
     if (!text || state.isStreaming || state.selectionPending) return;
+    const directAgent = /^\/agent(?:\s+|$)/i.test(text);
+    if (directAgent) {
+      text = text.replace(/^\/agent(?:\s+|$)/i, '').trim();
+      if (!text) {
+        appendMessage('error', 'Enter a goal after /agent.');
+        return;
+      }
+    }
 
     if (!state.activeWorkspaceSlug) {
       appendMessage('error', '⚠️ Please select a workspace before sending a chat.');
@@ -423,7 +433,9 @@
     }
 
     // Show user message (RIGHT aligned via CSS class .role-user)
+    if (directAgent) setAgentMode(true);
     const cmd = state.agentMode ? 'agent' : state.activeCommand;
+    state.currentRequestCommand = cmd;
     appendMessage('user', text, cmd);
     setStreaming(true);
 
@@ -437,7 +449,7 @@
       type: 'sendMessage',
       payload: {
         message: text,
-        command: state.activeCommand,
+        command: cmd,
         workspaceSlug: state.activeWorkspaceSlug,
         threadSlug: state.activeThreadSlug,
         expectedThreadSlug: state.activeThreadSlug,
@@ -526,7 +538,7 @@
         break;
 
       case 'agentStart':
-        // Will be followed by agentPlan
+        state.currentRequestCommand = 'agent';
         break;
 
       case 'agentPlan':
@@ -563,7 +575,8 @@
       case 'chatStart':
         hideProgress();
         setStreaming(true);
-        if (state.activeCommand !== 'search' && state.activeCommand !== 'upload' && !state.agentMode) {
+        state.currentRequestCommand = msg.payload.command;
+        if (msg.payload.command !== 'search' && msg.payload.command !== 'upload' && msg.payload.command !== 'agent') {
           state.currentAssistantText = '';
           state.currentAssistantMessageEl = appendMessage('assistant', '', msg.payload.command);
           state.currentAssistantMessageEl.querySelector('.message-body').classList.add('streaming-cursor');
@@ -573,7 +586,7 @@
       case 'chatChunk':
         if (!state.currentAssistantMessageEl) {
           // For agent mode, lazy-create on first token
-          state.currentAssistantMessageEl = appendMessage('assistant', '', state.agentMode ? 'agent' : state.activeCommand);
+          state.currentAssistantMessageEl = appendMessage('assistant', '', state.currentRequestCommand);
           state.currentAssistantMessageEl.querySelector('.message-body').classList.add('streaming-cursor');
           state.currentAssistantText = '';
         }
@@ -937,7 +950,7 @@
   }
 
   function addFollowups(msgEl) {
-    const cmd = state.activeCommand;
+    const cmd = msgEl.dataset.command || state.currentRequestCommand;
     const followups = {
       ask: [
         { label: 'More detail', prompt: 'Explain the answer above in more detail' },
@@ -974,8 +987,12 @@
           ? f.prompt.replace(/^\/search\s*/, '')
           : f.prompt;
         if (f.prompt.startsWith('/search')) {
+          setAgentMode(false);
           setActiveCommand('search');
+        } else if (cmd === 'agent') {
+          setAgentMode(true);
         } else {
+          setAgentMode(false);
           setActiveCommand('ask');
         }
         els.input.value = text;
@@ -1840,7 +1857,7 @@
   // ──────────────────────────────────────────────────────────────────────────
   function handleThinkingChunk(text, iteration) {
     if (!state.currentAssistantMessageEl) {
-      state.currentAssistantMessageEl = appendMessage('assistant', '', state.agentMode ? 'agent' : state.activeCommand);
+      state.currentAssistantMessageEl = appendMessage('assistant', '', state.currentRequestCommand);
     }
     const contentEl = state.currentAssistantMessageEl.querySelector('.message-content');
     const iterationKey = Number.isInteger(iteration) ? String(iteration) : '';
@@ -2063,7 +2080,12 @@
     dropdown.querySelectorAll('.slash-item').forEach((item) => {
       item.addEventListener('click', () => {
         const cmd = item.dataset.cmd.slice(1);
-        setActiveCommand(cmd);
+        if (cmd === 'agent') {
+          setAgentMode(true);
+        } else {
+          if (state.agentMode) setAgentMode(false);
+          setActiveCommand(cmd);
+        }
         els.input.value = '';
         dropdown.classList.add('hidden');
         els.input.focus();
@@ -2390,7 +2412,7 @@
   // ──────────────────────────────────────────────────────────────────────────
   applyTheme();
   if (state.agentMode) setAgentMode(true);
-  setActiveCommand('ask', true);
+  else setActiveCommand('ask', true);
   autoResize();
   els.input.focus();
 

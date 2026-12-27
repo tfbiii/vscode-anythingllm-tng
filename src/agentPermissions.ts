@@ -81,6 +81,9 @@ export async function requestPermission(
     items[0].detail = diffTrimmed;
   }
 
+  if (!vscode.window.state.focused) {
+    void vscode.window.showWarningMessage(`AnythingLLM Agent is waiting for permission to use ${req.tool}.`);
+  }
   const picked = await vscode.window.showQuickPick(items, {
     title: `🤖 Agent Permission: ${req.tool}`,
     placeHolder: req.summary,

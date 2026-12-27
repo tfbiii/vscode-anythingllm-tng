@@ -25,6 +25,7 @@ import {
 import { ChatPanelProvider } from '../chatPanel';
 import { Config } from '../config';
 import { executeTool } from '../agentTools';
+import { requestPermission } from '../agentPermissions';
 import { HistoryStore } from '../historyStore';
 import { createLanguageModelTools } from '../languageModelTools';
 import { StateManager } from '../state';
@@ -120,6 +121,8 @@ function createPanelHarness(client: AnythingLLMClient, historyStore = createHist
 class WebviewTestElement {
   value = '';
   textContent = '';
+  className = '';
+  dataset: Record<string, string> = {};
   disabled = false;
   scrollHeight = 0;
   scrollTop = 0;
@@ -148,7 +151,16 @@ class WebviewTestElement {
     for (const listener of this.listeners.get(type) ?? []) listener({ target: this });
   }
   appendChild(child: WebviewTestElement): void { this.children.push(child); }
-  querySelector(): null { return null; }
+  querySelector(selector: string): WebviewTestElement | null {
+    const className = selector.startsWith('.') ? selector.slice(1) : '';
+    for (const child of this.children) {
+      if (className && child.className.split(/\s+/).includes(className)) return child;
+      const nested = child.querySelector(selector);
+      if (nested) return nested;
+    }
+    return null;
+  }
+  querySelectorAll(): WebviewTestElement[] { return []; }
   focus(): void {}
 }
 
@@ -890,6 +902,97 @@ suite('Agent ReAct parsing and observations', () => {
     });
   });
 
+  test('direct /agent input sends a stripped goal and Continue retains the originating agent mode', async () => {
+    const ui = await createWebviewHarness();
+    const { elements, receive, outbound } = ui;
+    receive({ type: 'authStatus', payload: { ok: true } });
+    receive({ type: 'activeWorkspace', payload: { slug: 'ui-agent', threadSlug: 'default' } });
+    elements.input.value = '/agent  ';
+    elements['btn-send'].dispatch('click');
+    assert.ok(!outbound.some((message) => message.type === 'sendMessage'));
+    assert.strictEqual(elements.input.value, '/agent  ');
+    elements.input.value = '/agent   Inspect the workspace';
+    elements['btn-send'].dispatch('click');
+    const first = outbound.filter((message) => message.type === 'sendMessage').at(-1)?.payload as {
+      message: string; command: string; agentMode: boolean;
+    };
+    assert.deepStrictEqual([first.message, first.command, first.agentMode], ['Inspect the workspace', 'agent', true]);
+    receive({ type: 'agentStart', payload: { goal: first.message } });
+    receive({ type: 'agentPlan', payload: { goal: first.message } });
+    elements['btn-agent'].dispatch('click');
+    receive({ type: 'chatChunk', payload: { text: 'Result' } });
+    receive({ type: 'chatDone', payload: {} });
+    const assistant = elements.messages.children.filter((child) =>
+      child.className.includes('role-assistant')
+    ).at(-1);
+    assert.strictEqual(assistant?.dataset.command, 'agent');
+    assert.match(assistant?.querySelector('.message-header')?.innerHTML ?? '', /\/agent/);
+    const followups = assistant?.querySelector('.followups');
+    const continueButton = followups?.children.find((child) => child.textContent === 'Continue');
+    assert.ok(continueButton);
+    continueButton.dispatch('click');
+    const next = outbound.filter((message) => message.type === 'sendMessage').at(-1)?.payload as {
+      message: string; command: string; agentMode: boolean;
+    };
+    assert.deepStrictEqual([next.message, next.command, next.agentMode], ['Continue from the previous result', 'agent', true]);
+  });
+
+  test('ask follow-ups retain ask mode after the agent toggle changes mid-response', async () => {
+    const { elements, receive, outbound } = await createWebviewHarness();
+    receive({ type: 'authStatus', payload: { ok: true } });
+    receive({ type: 'activeWorkspace', payload: { slug: 'ui-ask', threadSlug: 'default' } });
+    elements.input.value = '/agently is not a command';
+    elements['btn-send'].dispatch('click');
+    elements['btn-agent'].dispatch('click');
+    receive({ type: 'chatStart', payload: { command: 'ask' } });
+    receive({ type: 'chatChunk', payload: { text: 'Answer' } });
+    receive({ type: 'chatDone', payload: {} });
+    const assistant = elements.messages.children.filter((child) =>
+      child.className.includes('role-assistant')
+    ).at(-1);
+    assert.strictEqual(assistant?.dataset.command, 'ask');
+    const followup = assistant?.querySelector('.followups')?.children.find((child) => child.textContent === 'More detail');
+    assert.ok(followup);
+    followup.dispatch('click');
+    const sent = outbound.filter((message) => message.type === 'sendMessage').map((message) =>
+      message.payload as { message: string; command: string; agentMode: boolean }
+    );
+    assert.deepStrictEqual([sent[0].message, sent[0].command, sent[0].agentMode], ['/agently is not a command', 'ask', false]);
+    assert.deepStrictEqual([sent[1].command, sent[1].agentMode], ['ask', false]);
+  });
+
+  test('host routes direct /agent text to the selected thread and records the agent tag', async () => {
+    const workspace = 'direct-agent-host';
+    const store = createHistoryStore();
+    const panel = createPanelHarness(createStreamingClient([]), store);
+    const runs: Array<{ goal: string; workspace: string; thread: string }> = [];
+    Object.defineProperty(panel, 'runAgent', {
+      value: async (goal: string, slug: string, thread: string) => { runs.push({ goal, workspace: slug, thread }); },
+    });
+    const dispatcher = panel as unknown as { handleSendMessage(payload: unknown): Promise<void> };
+    try {
+      StateManager.instance.setActiveWorkspace(workspace);
+      StateManager.instance.setActiveThread(workspace, 'chosen');
+      await dispatcher.handleSendMessage({ message: '/agent   Inspect files', command: 'ask', workspaceSlug: workspace, agentMode: false });
+      assert.deepStrictEqual(runs, [{ goal: 'Inspect files', workspace, thread: 'chosen' }]);
+      const session = await store.getSession(workspace, 'chosen');
+      assert.deepStrictEqual(session?.messages.map((m) => [m.content, m.command]), [['Inspect files', 'agent']]);
+      await dispatcher.handleSendMessage({
+        message: '/agent Keep this draft', command: 'ask', workspaceSlug: workspace,
+        expectedThreadSlug: 'other', agentMode: false,
+      });
+      assert.strictEqual(runs.length, 1);
+      assert.ok(panel.testOutbound.some((message) => message.type === 'chatError' &&
+        JSON.stringify(message.payload).includes('/agent Keep this draft')));
+      await dispatcher.handleSendMessage({ message: '/agent ', command: 'ask', workspaceSlug: workspace, agentMode: false });
+      assert.strictEqual(runs.length, 1);
+      assert.ok(panel.testOutbound.some((message) => message.type === 'chatError' && JSON.stringify(message.payload).includes('empty')));
+    } finally {
+      StateManager.instance.setActiveWorkspace(initialWorkspaceSlug);
+      StateManager.instance.setActiveThread(workspace, 'default');
+    }
+  });
+
   test('webview thread selection restores drafts by workspace and thread and ignores stale lists', async () => {
     const ui = await createWebviewHarness();
     const { elements, receive, outbound } = ui;
@@ -1576,6 +1679,129 @@ suite('Agent ReAct parsing and observations', () => {
     }
   });
 
+  test('strips ANSI and OSC sequences from both terminal streams before detecting empty output', async () => {
+    await withAutomaticallyAllowedTool(async () => {
+      const command = `node -e "process.stdout.write(String.fromCharCode(27)+'[91mRed'+String.fromCharCode(27)+'[0m');process.stderr.write(String.fromCharCode(27)+']0;title'+String.fromCharCode(7)+String.fromCharCode(27)+'[33mWarning'+String.fromCharCode(27)+'[0m')"`;
+      const result = await executeTool('terminal_exec', { command }, createTerminalToolContext());
+      assert.strictEqual(result.ok, true);
+      assert.strictEqual(result.output, 'STDOUT:\nRed\nSTDERR:\nWarning\nExit code: 0');
+      assert.deepStrictEqual(result.structured, { stdoutEmpty: false, stderrEmpty: false });
+
+      const colorOnly = `node -e "process.stdout.write(String.fromCharCode(27)+'[91m'+String.fromCharCode(27)+'[0m');process.stderr.write('warning')"`;
+      const empty = await executeTool('terminal_exec', { command: colorOnly }, createTerminalToolContext());
+      assert.strictEqual(empty.output, 'STDERR:\nwarning\nSTDOUT: (empty)\nExit code: 0');
+      assert.deepStrictEqual(empty.structured, { stdoutEmpty: true, stderrEmpty: false });
+    });
+  });
+
+  test('repeat-command guidance points to STDERR when STDOUT was empty', async () => {
+    await withAutomaticallyAllowedTool(async () => {
+      const prompts: string[] = [];
+      const command = `node -e "process.stderr.write('warning from stderr')"`;
+      const action = `THOUGHT: Run the command.\nACTION: terminal_exec(${JSON.stringify({ command })})`;
+      const events: Array<{ type: string; payload?: unknown }> = [];
+      const client = createStreamingClient([
+        action, action, 'FINAL_ANSWER: The command ran once.', 'The command ran once.',
+      ], prompts);
+      await new Agent(client).run('workspace', 'Run the command once', (event) => events.push(event), undefined, {
+        strategy: 'react', maxIterations: 8,
+      });
+      assert.strictEqual(events.filter((event) => event.type === 'tool_call').length, 1);
+      assert.match(prompts[2], /STDOUT was empty; see STDERR in the previous result/);
+      assert.doesNotMatch(prompts[2], /command produced no output/);
+      assert.match(prompts[2], /warning from stderr/);
+    });
+  });
+
+  test('permission notifications are emitted only while unfocused and never replace the QuickPick', async () => {
+    const stateDescriptor = Object.getOwnPropertyDescriptor(vscode.window, 'state');
+    const quickPickDescriptor = Object.getOwnPropertyDescriptor(vscode.window, 'showQuickPick');
+    const warningDescriptor = Object.getOwnPropertyDescriptor(vscode.window, 'showWarningMessage');
+    const notices: string[] = [];
+    let quickPicks = 0;
+    let decision = 'allow';
+    Object.defineProperty(vscode.window, 'showWarningMessage', {
+      configurable: true, value: async (message: string) => { notices.push(message); },
+    });
+    Object.defineProperty(vscode.window, 'showQuickPick', {
+      configurable: true, value: async () => { quickPicks++; return { decision }; },
+    });
+    try {
+      for (const focused of [true, false]) {
+        Object.defineProperty(vscode.window, 'state', { configurable: true, value: { focused } });
+        const result = await requestPermission({ tool: 'notification-test', summary: 'Test permission', risk: 'high' });
+        assert.strictEqual(result.decision, 'allow');
+        assert.strictEqual(notices.length, focused ? 0 : 1);
+      }
+      assert.strictEqual(quickPicks, 2);
+      assert.match(notices[0], /waiting for permission/);
+      decision = 'always_allow';
+      await requestPermission({ tool: 'notification-cached-test', summary: 'Test permission', risk: 'high' });
+      await requestPermission({ tool: 'notification-cached-test', summary: 'Test permission', risk: 'high' });
+      assert.strictEqual(notices.length, 2);
+      assert.strictEqual(quickPicks, 3);
+    } finally {
+      for (const [key, descriptor] of [
+        ['state', stateDescriptor], ['showQuickPick', quickPickDescriptor], ['showWarningMessage', warningDescriptor],
+      ] as const) {
+        if (descriptor) Object.defineProperty(vscode.window, key, descriptor);
+        else Reflect.deleteProperty(vscode.window, key);
+      }
+    }
+  });
+
+  test('agent completion, stopped, and error notifications occur only while unfocused', async () => {
+    const descriptors = new Map(
+      ['state', 'showInformationMessage', 'showWarningMessage', 'showErrorMessage']
+        .map((key) => [key, Object.getOwnPropertyDescriptor(vscode.window, key)] as const)
+    );
+    const notices: string[] = [];
+    for (const [key, level] of [
+      ['showInformationMessage', 'info'], ['showWarningMessage', 'warning'], ['showErrorMessage', 'error'],
+    ] as const) {
+      Object.defineProperty(vscode.window, key, {
+        configurable: true, value: async () => { notices.push(level); },
+      });
+    }
+    const cases = [
+      { event: { type: 'done', payload: { reason: 'completed' } }, level: 'info' },
+      { event: { type: 'done', payload: { reason: 'loop_detected' } }, level: 'warning' },
+      { event: { type: 'error', payload: { message: 'Stopped', reason: 'stream_aborted' } }, level: 'warning' },
+      { event: { type: 'error', payload: { message: 'Timed out', reason: 'timeout' } }, level: 'error' },
+      { event: { type: 'throw', payload: { message: 'Unexpected failure' } }, level: 'error' },
+    ];
+    try {
+      for (const focused of [true, false]) {
+        Object.defineProperty(vscode.window, 'state', { configurable: true, value: { focused } });
+        for (const scenario of cases) {
+          notices.length = 0;
+          const panel = createPanelHarness(createStreamingClient([]), {
+            addMessage: async () => undefined,
+          } as unknown as HistoryStore);
+          Object.defineProperties(panel, {
+            agent: { value: { run: async (_slug: string, _goal: string, emit: (event: unknown) => void) => {
+              if (scenario.event.type === 'throw') throw new Error('Unexpected failure');
+              emit(scenario.event);
+              if (scenario.event.type === 'error') emit({ type: 'done', payload: { reason: 'completed' } });
+            } } },
+            mcpClient: { value: {} },
+            tokenTracker: { value: { record: () => undefined } },
+            agentRunHistory: { value: { saveRun: async () => undefined } },
+            getStats: { value: () => ({}) },
+          });
+          await (panel as unknown as { runAgent(goal: string, workspace: string, thread: string): Promise<void> })
+            .runAgent('Test', 'workspace', 'default');
+          assert.deepStrictEqual(notices, focused ? [] : [scenario.level]);
+        }
+      }
+    } finally {
+      for (const [key, descriptor] of descriptors) {
+        if (descriptor) Object.defineProperty(vscode.window, key, descriptor);
+        else Reflect.deleteProperty(vscode.window, key);
+      }
+    }
+  });
+
   test('makes silent terminal command success and failure output explicit', async () => {
     await withAutomaticallyAllowedTool(async () => {
       const successCommand = process.platform === 'win32' ? 'exit /b 0' : 'exit 0';
@@ -1594,12 +1820,12 @@ suite('Agent ReAct parsing and observations', () => {
       assert.deepStrictEqual(success, {
         ok: true,
         output: 'STDOUT: (empty)\nExit code: 0',
-        structured: { stdoutEmpty: true },
+        structured: { stdoutEmpty: true, stderrEmpty: true },
       });
       assert.deepStrictEqual(failure, {
         ok: false,
         output: 'STDOUT: (empty)\nSTDERR: (empty)\nExit code: 7',
-        structured: { stdoutEmpty: true },
+        structured: { stdoutEmpty: true, stderrEmpty: true },
       });
     });
   });
