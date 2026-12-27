@@ -31,51 +31,73 @@
   ],
   "main": "./dist/extension.js",
   "contributes": {
-    "chatParticipants": [
+    "languageModelTools": [
       {
-        "id": "anythingllm.chat",
-        "name": "anythingllm",
-        "fullName": "AnythingLLM",
-        "description": "Chat with your AnythingLLM documents & workspaces",
-        "isSticky": true,
-        "commands": [
-          {
-            "name": "ask",
-            "description": "Chat with the active workspace (default)"
+        "name": "anythingllm_list_workspaces",
+        "displayName": "AnythingLLM: List Workspaces",
+        "modelDescription": "List accessible AnythingLLM workspaces and their slugs. Use this to find a workspace slug before searching or querying.",
+        "userDescription": "List accessible AnythingLLM workspaces.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "anythingllmListWorkspaces",
+        "tags": ["anythingllm"],
+        "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+      },
+      {
+        "name": "anythingllm_vector_search",
+        "displayName": "AnythingLLM: Search Workspace",
+        "modelDescription": "Search embedded documents in an AnythingLLM workspace without invoking its language model. Requires the exact workspace slug and a search query.",
+        "userDescription": "Search embedded documents in an AnythingLLM workspace.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "anythingllmVectorSearch",
+        "tags": ["anythingllm"],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "workspaceSlug": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Exact AnythingLLM workspace slug." },
+            "query": { "type": "string", "minLength": 1, "maxLength": 8000, "description": "Text to search for in embedded documents." },
+            "topN": { "type": "integer", "minimum": 1, "maximum": 20, "default": 4, "description": "Maximum number of search results." }
           },
-          {
-            "name": "summarize",
-            "description": "Summarize the active file or selection"
+          "required": ["workspaceSlug", "query"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "anythingllm_query_workspace",
+        "displayName": "AnythingLLM: Query Workspace",
+        "modelDescription": "Send a message to an AnythingLLM workspace or thread and return its answer and sources. The server may save the message in chat history. Use query mode for document-only answers.",
+        "userDescription": "Send a message to an AnythingLLM workspace or thread.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "anythingllmQueryWorkspace",
+        "tags": ["anythingllm"],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "workspaceSlug": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Exact AnythingLLM workspace slug." },
+            "message": { "type": "string", "minLength": 1, "maxLength": 16000, "description": "Message to send to AnythingLLM." },
+            "threadSlug": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Optional thread slug; default uses the workspace-level chat." },
+            "mode": { "type": "string", "enum": ["chat", "query"], "default": "chat", "description": "Chat with the model or query workspace documents only." }
           },
-          {
-            "name": "explain",
-            "description": "Explain the active selection or file"
+          "required": ["workspaceSlug", "message"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "name": "anythingllm_upload_document",
+        "displayName": "AnythingLLM: Upload Document",
+        "modelDescription": "Upload explicitly supplied text content as a document to AnythingLLM document storage. This does not read local files or embed the document into a workspace. Ask the user before sending content.",
+        "userDescription": "Upload supplied text to AnythingLLM document storage.",
+        "canBeReferencedInPrompt": true,
+        "toolReferenceName": "anythingllmUploadDocument",
+        "tags": ["anythingllm"],
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "fileName": { "type": "string", "minLength": 1, "maxLength": 200, "description": "Plain file name, not a local path." },
+            "content": { "type": "string", "minLength": 1, "maxLength": 200000, "description": "Explicit text content to upload." }
           },
-          {
-            "name": "search",
-            "description": "Search relevant documents in the workspace without calling the LLM"
-          },
-          {
-            "name": "upload",
-            "description": "Upload the active file to an AnythingLLM workspace"
-          },
-          {
-            "name": "agent",
-            "description": "Tier 3 — Run an AI Agent: autonomous plan + tool calls for complex goals"
-          }
-        ],
-        "disambiguation": [
-          {
-            "category": "anythingllm_docs",
-            "description": "Questions about information contained in the user's AnythingLLM documents / knowledge base.",
-            "examples": [
-              "Find information about the leave policy in my documents",
-              "What's a summary of the documents I just uploaded?",
-              "Ask my knowledge base about X",
-              "Based on my documents, explain Y"
-            ]
-          }
-        ]
+          "required": ["fileName", "content"],
+          "additionalProperties": false
+        }
       }
     ],
     "viewsContainers": {

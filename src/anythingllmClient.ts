@@ -74,6 +74,7 @@ export class AnythingLLMClient {
       body?: unknown;
       headers?: Record<string, string>;
       signal?: AbortSignal;
+      disableRetries?: boolean;
       parseJson?: boolean;
       onResponse?: (response: Response) => Promise<void>;
     } = {}
@@ -95,18 +96,22 @@ export class AnythingLLMClient {
     let lastError: unknown;
     const start = Date.now();
 
-    for (let attempt = 0; attempt <= this.maxRetries; attempt++) {
-      const isLast = attempt === this.maxRetries;
+    const maxRetries = options.disableRetries ? 0 : this.maxRetries;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const isLast = attempt === maxRetries;
+      const controller = new AbortController();
+      const cancel = () => controller.abort();
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
       try {
-        const controller = new AbortController();
-        const timeoutHandle = setTimeout(
+        if (options.signal?.aborted) throw new DOMException('Request cancelled', 'AbortError');
+        timeoutHandle = setTimeout(
           () => controller.abort(),
           this.timeoutMs
         );
 
         // Merge external signal with our timeout signal
         if (options.signal) {
-          options.signal.addEventListener('abort', () => controller.abort(), { once: true });
+          options.signal.addEventListener('abort', cancel, { once: true });
         }
 
         const fetchOptions: RequestInit = {
@@ -122,7 +127,7 @@ export class AnythingLLMClient {
               : JSON.stringify(options.body);
         }
 
-        Logger.info(`${method} ${url} (attempt ${attempt + 1}/${this.maxRetries + 1})`);
+        Logger.info(`${method} ${url} (attempt ${attempt + 1}/${maxRetries + 1})`);
 
         const response = await fetch(url, fetchOptions);
         clearTimeout(timeoutHandle);
@@ -133,7 +138,7 @@ export class AnythingLLMClient {
           const retryAfter = response.headers.get('Retry-After');
           const delay = this.calculateBackoff(attempt, retryAfter);
           Logger.warn(`HTTP ${response.status} on ${path}, retrying in ${delay}ms`);
-          await this.sleep(delay);
+          await this.sleep(delay, options.signal);
           continue;
         }
 
@@ -172,6 +177,7 @@ export class AnythingLLMClient {
         });
         return json;
       } catch (err) {
+        if (options.signal?.aborted) throw new DOMException('Request cancelled', 'AbortError');
         lastError = err;
         if (err instanceof AnythingLLMError) {
           // Don't retry on non-5xx client errors
@@ -201,7 +207,10 @@ export class AnythingLLMClient {
         Logger.warn(
           `Network error on ${path}: ${err instanceof Error ? err.message : err}. Retry in ${delay}ms`
         );
-        await this.sleep(delay);
+        await this.sleep(delay, options.signal);
+      } finally {
+        if (timeoutHandle) clearTimeout(timeoutHandle);
+        options.signal?.removeEventListener('abort', cancel);
       }
     }
     throw lastError instanceof Error
@@ -220,8 +229,22 @@ export class AnythingLLMClient {
     return base + jitter;
   }
 
-  private sleep(ms: number): Promise<void> {
-    return new Promise((resolve) => setTimeout(resolve, ms));
+  private sleep(ms: number, signal?: AbortSignal): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (signal?.aborted) {
+        reject(new DOMException('Request cancelled', 'AbortError'));
+        return;
+      }
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', cancel);
+        resolve();
+      }, ms);
+      const cancel = () => {
+        clearTimeout(timer);
+        reject(new DOMException('Request cancelled', 'AbortError'));
+      };
+      signal?.addEventListener('abort', cancel, { once: true });
+    });
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -240,10 +263,11 @@ export class AnythingLLMClient {
   }
 
   /** List workspaces (GET /v1/workspaces) */
-  async listWorkspaces(): Promise<AnythingLLMWorkspace[]> {
+  async listWorkspaces(signal?: AbortSignal): Promise<AnythingLLMWorkspace[]> {
     const res = await this.request<{ workspaces: AnythingLLMWorkspace[] }>(
       'GET',
-      '/v1/workspaces'
+      '/v1/workspaces',
+      { signal }
     );
     return res.workspaces ?? [];
   }
@@ -255,6 +279,25 @@ export class AnythingLLMClient {
       `/v1/workspace/${encodeURIComponent(slug)}`
     );
     return res.workspace;
+  }
+
+  async queryWorkspace(
+    workspaceSlug: string,
+    message: string,
+    options: { threadSlug?: string; mode?: 'chat' | 'query'; signal?: AbortSignal } = {}
+  ): Promise<{ textResponse: string; sources: unknown[] }> {
+    const thread = options.threadSlug && options.threadSlug !== 'default'
+      ? `/thread/${encodeURIComponent(options.threadSlug)}`
+      : '';
+    const endpoint = `/v1/workspace/${encodeURIComponent(workspaceSlug)}${thread}/chat`;
+    const response = await this.request<{ type?: unknown; error?: unknown; textResponse?: unknown; sources?: unknown }>(
+      'POST', endpoint,
+      { body: { message, mode: options.mode ?? 'chat' }, signal: options.signal, disableRetries: true }
+    );
+    if (!response || response.error || response.type === 'abort' || typeof response.textResponse !== 'string') {
+      throw new AnythingLLMError('AnythingLLM did not return a valid chat response.', 200, endpoint);
+    }
+    return { textResponse: response.textResponse, sources: Array.isArray(response.sources) ? response.sources : [] };
   }
 
   async getWorkspaceChatHistory(slug: string): Promise<number> {
@@ -640,12 +683,13 @@ export class AnythingLLMClient {
   async vectorSearch(
     workspaceSlug: string,
     query: string,
-    topN = 4
+    topN = 4,
+    signal?: AbortSignal
   ): Promise<VectorSearchResult[]> {
     const res = await this.request<{
       results?: VectorSearchResult[];
     }>('POST', `/v1/workspace/${encodeURIComponent(workspaceSlug)}/vector-search`, {
-      body: { query, topN },
+      body: { query, topN }, signal,
     });
     return res.results ?? [];
   }
@@ -674,6 +718,8 @@ export class AnythingLLMClient {
     options?: {
       addToWorkspaces?: string[];
       metadata?: UploadMetadata;
+      signal?: AbortSignal;
+      disableRetries?: boolean;
     }
   ): Promise<UploadResult> {
     const formData = new FormData();
@@ -699,6 +745,8 @@ export class AnythingLLMClient {
 
     const raw = await this.request<RawUploadResponse>('POST', '/v1/document/upload', {
       body: formData,
+      signal: options?.signal,
+      disableRetries: options?.disableRetries,
     });
 
     const docs = (raw.documents ?? []).map((d) => ({

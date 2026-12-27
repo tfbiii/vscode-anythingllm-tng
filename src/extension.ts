@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { AnythingLLMClient } from './anythingllmClient';
-import { ChatParticipantHandler } from './chatParticipant';
+import { createLanguageModelTools } from './languageModelTools';
 import { ChatPanelProvider } from './chatPanel';
 import { Logger } from './logger';
 import { registerCommands } from './commands';
@@ -49,60 +49,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   });
   context.subscriptions.push(threadView);
 
-  // ─── Chat participant ──────────────────────────────────────────────────
-  const handler = new ChatParticipantHandler(client);
-  const participant = vscode.chat.createChatParticipant(
-    'anythingllm.chat',
-    handler.getHandler()
-  );
-  participant.iconPath = new vscode.ThemeIcon('hubot');
-  context.subscriptions.push(participant);
-
-  // ─── Follow-up provider ────────────────────────────────────────────────
-  participant.followupProvider = {
-    provideFollowups(result, _context, _token) {
-      const meta = (result as { metadata?: { command?: string; workspaceSlug?: string } })
-        ?.metadata;
-      if (!meta) return [];
-
-      const followups: vscode.ChatFollowup[] = [];
-      const ws = meta.workspaceSlug ? ` in workspace ${meta.workspaceSlug}` : '';
-
-      switch (meta.command) {
-        case 'ask':
-          followups.push(
-            { prompt: 'Explain the answer above in more detail', label: vscode.l10n.t('More detail') },
-            { prompt: 'Give me a code example', label: vscode.l10n.t('Code example') },
-            { prompt: `Search related documents${ws}`, label: vscode.l10n.t('Search documents') }
-          );
-          break;
-        case 'summarize':
-          followups.push(
-            { prompt: 'Summarize as bullet points', label: vscode.l10n.t('Bullet points') },
-            { prompt: 'Apply to another file', label: vscode.l10n.t('Summarize another file') }
-          );
-          break;
-        case 'explain':
-          followups.push(
-            { prompt: 'How do I use this code?', label: vscode.l10n.t('How to use') },
-            { prompt: 'What are the potential bugs?', label: vscode.l10n.t('Potential bugs') }
-          );
-          break;
-        case 'search':
-          followups.push(
-            { prompt: 'Ask about the first document', label: vscode.l10n.t('Ask about doc #1') }
-          );
-          break;
-        case 'agent':
-          followups.push(
-            { prompt: 'Continue the investigation', label: vscode.l10n.t('Continue') },
-            { prompt: 'Summarize the agent findings above', label: vscode.l10n.t('Summarize findings') }
-          );
-          break;
-      }
-      return followups;
-    },
-  };
+  if (vscode.lm?.registerTool) {
+    for (const { name, tool } of createLanguageModelTools(client)) {
+      context.subscriptions.push(vscode.lm.registerTool(name, tool));
+    }
+  } else {
+    Logger.warn('VS Code 1.95 or newer is required for AnythingLLM language model tools.');
+  }
 
   // ─── Commands ──────────────────────────────────────────────────────────
   registerCommands(

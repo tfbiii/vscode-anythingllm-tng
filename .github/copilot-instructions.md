@@ -26,6 +26,7 @@ The following paths are relative to the configured API base URL:
 - Preserve strict Windows/POSIX workspace path containment in `src/agentTools.ts`.
 - Keep existing `anythingllm.*` command IDs and configuration keys unchanged.
 - Store chat transcripts under `globalStorageUri/history/` and agent run audit records under `globalStorageUri/agent-runs/`; do not put transcripts or agent steps in `globalState`. Migrate legacy histories only after verifying their files.
+- Closes #6: use `contributes.languageModelTools` and `vscode.lm.registerTool` for VS Code Chat integration, not the deprecated `@anythingllm` participant. Preserve the webview on VS Code 1.90-1.94; native tools require 1.95 or newer.
 
 ## Issue & Change Documentation Policy
 - Every code or configuration change in `tfbiii/vscode-anythingllm-tng` must map to a GitHub issue in this repository.

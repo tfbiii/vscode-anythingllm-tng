@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- **Closes #6:** Replace the deprecated `@anythingllm` participant with native VS Code language model tools for listing workspaces, vector search, workspace/thread chat, and text upload. The TNG Chat Panel remains available; tools require VS Code 1.95 or newer.
 - **#3:** Migrate legacy `globalState` chat transcripts to verified JSON files under `globalStorageUri/history/` before clearing old keys. Agent run audit logs remain under `globalStorageUri/agent-runs/`.
 - **#4:** Replace the ineffective Multi-turn Context toggle with active-workspace `openAiHistory` controls and scope-aware HTTP 403 errors. Stream requests no longer send ignored client history; the legacy setting remains deprecated for compatibility.
 - **#5:** Increase the VS Code test runner's Mocha timeout to 10 seconds for real-shell tests.

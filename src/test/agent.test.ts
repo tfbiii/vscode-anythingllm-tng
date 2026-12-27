@@ -24,6 +24,7 @@ import {
 import { ChatPanelProvider } from '../chatPanel';
 import { executeTool } from '../agentTools';
 import { HistoryStore } from '../historyStore';
+import { createLanguageModelTools } from '../languageModelTools';
 import { StateManager } from '../state';
 import type { ToolContext } from '../agentTools';
 
@@ -123,6 +124,190 @@ suite('Command Palette contributions', () => {
     assert.ok(commands.length > 0);
     for (const command of commands) {
       assert.ok(!command.title.startsWith('AnythingLLM: '), `${command.command} repeats its category`);
+    }
+  });
+});
+
+suite('Native AnythingLLM language model tools', () => {
+  const names = [
+    'anythingllm_list_workspaces',
+    'anythingllm_vector_search',
+    'anythingllm_query_workspace',
+    'anythingllm_upload_document',
+  ];
+
+  test('contributes and registers all tools without a chat participant', async () => {
+    const manifest = JSON.parse(await fs.readFile(path.join(__dirname, '..', '..', 'package.json'), 'utf8')) as {
+      contributes: {
+        chatParticipants?: unknown;
+        languageModelTools: Array<{ name: string; inputSchema: { type: string }; canBeReferencedInPrompt: boolean }>;
+      };
+    };
+    assert.strictEqual(manifest.contributes.chatParticipants, undefined);
+    assert.deepStrictEqual(manifest.contributes.languageModelTools.map((item) => item.name), names);
+    assert.ok(manifest.contributes.languageModelTools.every((item) =>
+      item.inputSchema.type === 'object' && item.canBeReferencedInPrompt
+    ));
+    const extension = vscode.extensions.getExtension('nbs-computers.anythingllm-tng');
+    assert.ok(extension);
+    await extension.activate();
+    for (const name of names) {
+      assert.ok(vscode.lm.tools.some((tool) => tool.name === name), `Missing registered tool ${name}`);
+    }
+  });
+
+  test('routes list, search, chat, thread chat and text upload through the client', async () => {
+    const originalFetch = globalThis.fetch;
+    const requests: Array<{ path: string; method: string; body: unknown }> = [];
+    globalThis.fetch = async (input, init) => {
+      const requestPath = new URL(String(input)).pathname;
+      let body: unknown;
+      if (init?.body instanceof FormData) {
+        const file = init.body.get('file');
+        assert.ok(file instanceof File);
+        body = { name: file.name, content: await file.text(), addToWorkspaces: init.body.get('addToWorkspaces') };
+      } else {
+        body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+      }
+      requests.push({ path: requestPath, method: init?.method ?? 'GET', body });
+      if (requestPath.endsWith('/workspaces')) {
+        return new Response(JSON.stringify({ workspaces: [{ id: 1, name: 'Docs', slug: 'docs' }] }), { status: 200 });
+      }
+      if (requestPath.endsWith('/vector-search')) {
+        return new Response(JSON.stringify({
+          results: [{ score: 0.9, document: { name: 'guide.txt', type: 'text' }, text: 'Matching text' }],
+        }), { status: 200 });
+      }
+      if (requestPath.endsWith('/chat')) {
+        return new Response(JSON.stringify({ type: 'textResponse', textResponse: 'Answer', sources: [{ title: 'Guide' }] }), { status: 200 });
+      }
+      if (requestPath.endsWith('/document/upload')) {
+        return new Response(JSON.stringify({ success: true, documents: [{ id: '1', name: 'notes.txt' }] }), { status: 200 });
+      }
+      throw new Error('Unexpected mocked route');
+    };
+    try {
+      const tools = createLanguageModelTools(new AnythingLLMClient(async () => 'secret-key'));
+      const invoke = async (name: string, input: unknown): Promise<string> => {
+        const entry = tools.find((item) => item.name === name);
+        assert.ok(entry);
+        const result = await entry.tool.invoke({ input, toolInvocationToken: undefined }, new vscode.CancellationTokenSource().token);
+        assert.ok(result instanceof vscode.LanguageModelToolResult);
+        const part = result.content[0];
+        assert.ok(part instanceof vscode.LanguageModelTextPart);
+        return part.value;
+      };
+      assert.match(await invoke(names[0], {}), /"slug":"docs"/);
+      assert.match(await invoke(names[1], { workspaceSlug: 'my docs', query: 'hello', topN: 6 }), /Matching text/);
+      assert.match(await invoke(names[2], { workspaceSlug: 'my docs', message: 'question' }), /Answer/);
+      assert.match(await invoke(names[2], { workspaceSlug: 'my docs', message: 'thread question', threadSlug: 't/1', mode: 'query' }), /Answer/);
+      assert.match(await invoke(names[3], { fileName: 'notes.txt', content: 'hello world' }), /not embedded/i);
+      assert.deepStrictEqual(requests, [
+        { path: '/api/v1/workspaces', method: 'GET', body: undefined },
+        { path: '/api/v1/workspace/my%20docs/vector-search', method: 'POST', body: { query: 'hello', topN: 6 } },
+        { path: '/api/v1/workspace/my%20docs/chat', method: 'POST', body: { message: 'question', mode: 'chat' } },
+        { path: '/api/v1/workspace/my%20docs/thread/t%2F1/chat', method: 'POST', body: { message: 'thread question', mode: 'query' } },
+        { path: '/api/v1/document/upload', method: 'POST', body: { name: 'notes.txt', content: 'hello world', addToWorkspaces: null } },
+      ]);
+      for (const name of names.slice(1)) {
+        const entry = tools.find((tool) => tool.name === name);
+        assert.ok(entry?.tool.prepareInvocation);
+        const input = name === names[1] ? { workspaceSlug: 'docs', query: 'find' }
+          : name === names[2] ? { workspaceSlug: 'docs', message: 'ask' }
+            : { fileName: 'notes.txt', content: 'private' };
+        const prepared = await entry.tool.prepareInvocation({ input }, new vscode.CancellationTokenSource().token);
+        assert.ok(prepared?.confirmationMessages);
+      }
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test('rejects invalid input and masks server errors containing secrets', async () => {
+    const originalFetch = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls++;
+      return new Response(JSON.stringify({ error: 'secret-key from server' }), { status: 403 });
+    };
+    try {
+      const tools = createLanguageModelTools(new AnythingLLMClient(async () => 'secret-key'));
+      const invoke = async (name: string, input: unknown): Promise<void> => {
+        const entry = tools.find((item) => item.name === name);
+        assert.ok(entry);
+        await entry.tool.invoke({ input, toolInvocationToken: undefined }, new vscode.CancellationTokenSource().token);
+      };
+      await assert.rejects(invoke(names[1], { workspaceSlug: 'docs', query: 'test', topN: 0 }), /topN/);
+      await assert.rejects(invoke(names[3], { fileName: '../secret.txt', content: 'text' }), /plain file name/);
+      await assert.rejects(invoke(names[2], { workspaceSlug: 'docs', message: ' ' }), /message/);
+      assert.strictEqual(calls, 0);
+      await assert.rejects(invoke(names[0], {}), (err: unknown) =>
+        err instanceof Error && /denied access/i.test(err.message) && !err.message.includes('secret-key')
+      );
+      assert.strictEqual(calls, 1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test('reports rejected chat and upload responses without leaking their content or retrying', async () => {
+    const originalFetch = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = async (input) => {
+      calls++;
+      if (String(input).endsWith('/chat')) {
+        return new Response(JSON.stringify({ type: 'abort', error: 'secret-key', textResponse: '' }), { status: 200 });
+      }
+      return new Response(JSON.stringify({ error: 'secret-key' }), { status: 500 });
+    };
+    try {
+      const tools = createLanguageModelTools(new AnythingLLMClient(async () => 'secret-key'));
+      const token = new vscode.CancellationTokenSource();
+      try {
+        await assert.rejects(Promise.resolve(tools[2].tool.invoke({
+          input: { workspaceSlug: 'docs', message: 'question' }, toolInvocationToken: undefined,
+        }, token.token)), (err: unknown) =>
+          err instanceof Error && !err.message.includes('secret-key')
+        );
+        await assert.rejects(Promise.resolve(tools[3].tool.invoke({
+          input: { fileName: 'notes.txt', content: 'text' }, toolInvocationToken: undefined,
+        }, token.token)), (err: unknown) =>
+          err instanceof Error && !err.message.includes('secret-key')
+        );
+      } finally {
+        token.dispose();
+      }
+      assert.strictEqual(calls, 2);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test('cancels an in-flight tool request without retrying', async () => {
+    const originalFetch = globalThis.fetch;
+    let calls = 0;
+    let started: (() => void) | undefined;
+    const requestStarted = new Promise<void>((resolve) => { started = resolve; });
+    globalThis.fetch = async (_input, init) => {
+      calls++;
+      started?.();
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+      });
+    };
+    const token = new vscode.CancellationTokenSource();
+    try {
+      const tool = createLanguageModelTools(new AnythingLLMClient(async () => 'key'))[1].tool;
+      const result = Promise.resolve(tool.invoke({
+        input: { workspaceSlug: 'docs', query: 'test' }, toolInvocationToken: undefined,
+      }, token.token));
+      await requestStarted;
+      token.cancel();
+      await assert.rejects(result, (err: unknown) => err instanceof vscode.CancellationError);
+      assert.strictEqual(calls, 1);
+    } finally {
+      token.dispose();
+      globalThis.fetch = originalFetch;
     }
   });
 });

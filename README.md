@@ -76,22 +76,22 @@ Workspace file tools accept relative paths or absolute paths inside the first wo
 **Usage**:
 - Toggle the 🤖 button in the Chat Panel header, or
 - Pick "Agent" from the slash command palette, or
-- `Ctrl/Cmd+Shift+G` for a global toggle, or
-- `@anythingllm /agent <goal>` in the VS Code Chat view
+- `Ctrl/Cmd+Shift+G` for a global toggle
 
 **Example agent goals**:
 - "Find documents about the leave policy and summarize the key points"
 - "Upload the active file to the workspace and explain its contents"
 - "Based on the code in the editor, find related docs and explain how to use them"
 
-### 🧠 Chat Participant (`@anythingllm`)
-Invoke in the VS Code Chat view (`Ctrl/Cmd+L`):
-- **`@anythingllm`** or **`@anythingllm /ask`** — default chat with RAG over the active workspace
-- **`@anythingllm /summarize`** — summarize the active file or selection
-- **`@anythingllm /explain`** — explain the active code/text for developers
-- **`@anythingllm /search`** — vector search documents (no LLM)
-- **`@anythingllm /upload`** — upload the active file to a workspace
-- **`@anythingllm /agent <goal>`** — Tier 3 Agent mode
+### 🧠 VS Code Language Model Tools
+Closes #6: the deprecated `@anythingllm` participant is replaced by native tools available to VS Code Chat agents on VS Code 1.95 or newer:
+
+- `#anythingllmListWorkspaces` — list workspaces and their slugs.
+- `#anythingllmVectorSearch` — search a workspace's embedded documents.
+- `#anythingllmQueryWorkspace` — send a message to a workspace or a specific thread; the server may save it in chat history.
+- `#anythingllmUploadDocument` — upload explicitly supplied text to document storage. Uploading does not embed it into a workspace.
+
+Enable the tools in VS Code Chat's tool picker or reference them with `#`. Search, chat, and upload provide confirmation details before sending content to the configured server. The TNG Chat Panel and its slash commands remain available independently.
 
 ### 🗂️ Sidebar
 - **Workspaces** — browse and select AnythingLLM workspaces
@@ -163,7 +163,7 @@ All three trigger the same `AnythingLLM: Support / Donate` command, which opens 
 
 ## 📦 Prerequisites
 
-- VS Code 1.90.0 or newer
+- VS Code 1.90.0 or newer for the Chat Panel; 1.95.0 or newer for native Language Model Tools
 - A reachable AnythingLLM instance (self-hosted or cloud)
 - An AnythingLLM API key (generate at AnythingLLM → Settings → API Keys)
 
@@ -210,17 +210,9 @@ Or via Command Palette:
 
 ### 3. Start Chatting
 
-Open the VS Code Chat view (`Ctrl/Cmd+L`) and type:
+Open the Chat Panel with `Ctrl/Cmd+Shift+A` for the workspace selector, slash commands, agent toggle, settings, export, history, and document manager.
 
-```
-@anythingllm what's in the documents I just uploaded?
-@anythingllm /summarize
-@anythingllm /explain the main responsibility of this class
-@anythingllm /search leave policy
-@anythingllm /upload
-```
-
-Or open the dedicated Chat Panel with `Ctrl/Cmd+Shift+A` for the full UI experience (workspace selector, slash command bar, agent toggle, settings, export, history, document manager).
+Alternatively, open VS Code Chat (`Ctrl/Cmd+L`) in agent mode, enable the AnythingLLM tools, and ask it to list workspaces or search a workspace.
 
 ## ⚙️ Settings
 
@@ -253,7 +245,7 @@ Access via `File → Preferences → Settings` → search "AnythingLLM":
 anythingllm-vscode/
 ├── src/
 │   ├── extension.ts            # Entry point & activation
-│   ├── chatParticipant.ts      # @anythingllm handler + slash commands
+│   ├── languageModelTools.ts    # Native VS Code language model tools
 │   ├── chatPanel.ts            # Webview Chat Panel provider
 │   ├── anythingllmClient.ts    # HTTP client with retry, timeout, SSE parser
 │   ├── agent.ts                # Tier 3 Agent orchestrator (ReAct / planner)
@@ -274,7 +266,7 @@ anythingllm-vscode/
 │   └── types.ts                # Type definitions
 ├── media/                      # Icons, SVG assets, chat-ui.js, chat-ui.css
 ├── .vscode/                    # launch.json & tasks.json for debugging
-├── package.json                # Extension manifest (participants, views, commands, config, walkthroughs)
+├── package.json                # Extension manifest (tools, views, commands, config, walkthroughs)
 ├── tsconfig.json
 ├── esbuild.js                  # Bundler config
 └── README.md
@@ -292,8 +284,8 @@ anythingllm-vscode/
 | `/v1/workspace/{slug}/vector-search` | POST | Vector search |
 | `/v1/workspace/{slug}/update-embeddings` | POST | Embed documents into a workspace |
 | `/v1/workspace/{slug}/thread/new` | POST | Create a new thread |
-| `/v1/workspace/{slug}/chat` | POST | Reset default-thread LLM context with `reset: true` |
-| `/v1/workspace/{slug}/thread/{threadSlug}/chat` | POST | Reset a custom thread's LLM context with `reset: true` |
+| `/v1/workspace/{slug}/chat` | POST | Query the default thread or reset its LLM context |
+| `/v1/workspace/{slug}/thread/{threadSlug}/chat` | POST | Query a custom thread or reset its LLM context |
 | `/v1/workspace/{slug}/chats` | GET | Read default-thread chat history |
 | `/v1/document/upload` | POST | Upload a document |
 
@@ -388,7 +380,7 @@ MIT
 
 - [AnythingLLM Assistant](https://github.com/riphputra/vscode-anythingllm-chat)
 - [AnythingLLM](https://github.com/Mintplex-Labs/anything-llm)
-- [VS Code Chat Participant API](https://code.visualstudio.com/api/extension-guides/chat)
+- [VS Code Language Model Tool API](https://code.visualstudio.com/api/extension-guides/ai/tools)
 - [AnythingLLM API Docs](https://docs.anythingllm.com/)
 - [Model Context Protocol](https://modelcontextprotocol.io/)
 
