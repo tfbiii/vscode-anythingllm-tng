@@ -73,18 +73,27 @@ function createTerminalToolContext(): ToolContext {
   };
 }
 
-function createHistoryStore(): HistoryStore {
-  const values = new Map<string, unknown>();
+let historyStorageRoot = '';
+let historyStorageCounter = 0;
+
+function createHistoryContext(values = new Map<string, unknown>()): vscode.ExtensionContext {
   const context = {
+    globalStorageUri: vscode.Uri.file(path.join(historyStorageRoot, String(++historyStorageCounter))),
     globalState: {
+      keys: () => Array.from(values.keys()),
       get: <T>(key: string, defaultValue?: T): T | undefined =>
         values.has(key) ? values.get(key) as T : defaultValue,
       update: async (key: string, value: unknown) => {
-        values.set(key, value);
+        if (value === undefined) values.delete(key);
+        else values.set(key, value);
       },
     },
   } as unknown as vscode.ExtensionContext;
-  return new HistoryStore(context);
+  return context;
+}
+
+function createHistoryStore(): HistoryStore {
+  return new HistoryStore(createHistoryContext());
 }
 
 type ChatPanelHarness = ChatPanelProvider & {
@@ -126,6 +135,7 @@ suite('Agent ReAct parsing and observations', () => {
 
   suiteSetup(async () => {
     sysAuditWorkspacePath = await fs.mkdtemp(path.join(os.tmpdir(), 'anythingllm-agent-test-'));
+    historyStorageRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'anythingllm-history-test-'));
     await fs.mkdir(path.join(sysAuditWorkspacePath, 'SysAudit'));
     workspaceFoldersDescriptor = Object.getOwnPropertyDescriptor(vscode.workspace, 'workspaceFolders');
     initialWorkspaceSlug = StateManager.instance.activeWorkspaceSlug;
@@ -154,9 +164,184 @@ suite('Agent ReAct parsing and observations', () => {
         retryDelay: 100,
       });
     }
+    if (historyStorageRoot) {
+      await fs.rm(historyStorageRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
     StateManager.instance.setActiveWorkspace(initialWorkspaceSlug);
     if (initialWorkspaceSlug) {
       StateManager.instance.setActiveThread(initialWorkspaceSlug, initialThreadSlug);
+    }
+  });
+
+  test('migrates all legacy histories to files and preserves thread scope, pins and exports', async () => {
+    const pinned = { id: 'pin', role: 'user', content: 'x'.repeat(530000), timestamp: 1, pinned: true };
+    const session = {
+      id: 'legacy-id', workspaceSlug: 'legacy', threadSlug: 'default',
+      createdAt: 1, updatedAt: 1, title: 'Legacy', messages: [pinned],
+    };
+    const threadSession = { ...session, id: 'thread-id', threadSlug: 'thread', messages: [{ ...pinned, id: 'thread-pin' }] };
+    const values = new Map<string, unknown>([
+      ['anythingllm.chatHistory.legacy', [session]],
+      ['anythingllm.chatHistory.legacy.thread', [threadSession]],
+      ['anythingllm.activeSession.legacy', 'legacy-id'],
+      ['anythingllm.activeSession.legacy.thread', 'thread-id'],
+      ['unrelated', 'keep'],
+    ]);
+    const context = createHistoryContext(values);
+    const store = new HistoryStore(context);
+    await store.initialize();
+    assert.ok(!values.has('anythingllm.chatHistory.legacy'));
+    assert.ok(!values.has('anythingllm.chatHistory.legacy.thread'));
+    assert.strictEqual(values.get('unrelated'), 'keep');
+    const files = await fs.readdir(path.join(context.globalStorageUri.fsPath, 'history'));
+    assert.strictEqual(files.filter((file) => file.endsWith('.json')).length, 2);
+    assert.strictEqual((await store.getSession('legacy'))?.messages[0].pinned, true);
+    assert.strictEqual((await store.getSession('legacy', 'thread'))?.messages[0].id, 'thread-pin');
+    assert.strictEqual(JSON.parse(await store.exportToJson('legacy')).id, 'legacy-id');
+    assert.match(await store.exportToMarkdown('legacy'), /Legacy/);
+    await store.clearSession('legacy');
+    assert.strictEqual((await store.getSession('legacy'))?.messages[0].excludeFromContext, true);
+    const reopened = new HistoryStore(context);
+    await reopened.initialize();
+    assert.strictEqual((await reopened.getSession('legacy'))?.messages[0].id, 'pin');
+    assert.strictEqual((await reopened.getSession('legacy', 'thread'))?.messages[0].id, 'thread-pin');
+    assert.strictEqual((await fs.readdir(path.join(context.globalStorageUri.fsPath, 'history'))).length, 2);
+  });
+
+  test('retries interrupted migration without losing data and rejects conflicting files', async () => {
+    const key = 'anythingllm.chatHistory.retry';
+    const legacy = [{ id: 'old', workspaceSlug: 'retry', messages: [] }];
+    const values = new Map<string, unknown>([[key, legacy]]);
+    const context = createHistoryContext(values);
+    const update = context.globalState.update.bind(context.globalState);
+    let fail = true;
+    context.globalState.update = async (item, value) => {
+      if (item === key && fail) {
+        fail = false;
+        throw new Error('simulated cleanup failure');
+      }
+      await update(item, value);
+    };
+    const store = new HistoryStore(context);
+    await assert.rejects(store.initialize(), /simulated cleanup failure/);
+    assert.deepStrictEqual(values.get(key), legacy);
+    await store.initialize();
+    assert.ok(!values.has(key));
+    assert.deepStrictEqual(await store.listSessions('retry'), legacy);
+    values.set(key, [{ id: 'different' }]);
+    await assert.rejects(new HistoryStore(context).initialize(), /existing history differs/);
+    assert.deepStrictEqual(values.get(key), [{ id: 'different' }]);
+    assert.deepStrictEqual(await store.listSessions('retry'), legacy);
+  });
+
+  test('retains legacy history when the storage directory cannot be created', async () => {
+    const key = 'anythingllm.chatHistory.failed';
+    const values = new Map<string, unknown>([[key, [{ id: 'preserved' }]]]);
+    const context = createHistoryContext(values);
+    await fs.writeFile(context.globalStorageUri.fsPath, 'not a directory');
+    await assert.rejects(new HistoryStore(context).initialize());
+    assert.deepStrictEqual(values.get(key), [{ id: 'preserved' }]);
+  });
+
+  test('serializes overlapping chat writes without losing messages', async () => {
+    const store = createHistoryStore();
+    await Promise.all(['one', 'two', 'three'].map((id) => store.addMessage('parallel', {
+      id, role: 'user', content: id, timestamp: Date.now(),
+    })));
+    assert.deepStrictEqual((await store.getSession('parallel'))?.messages.map((message) => message.id), [
+      'one', 'two', 'three',
+    ]);
+  });
+
+  test('reads and updates workspace chat history with scope-aware errors', async () => {
+    const originalFetch = globalThis.fetch;
+    const requests: Array<{ path: string; method: string; body: unknown }> = [];
+    let denied = false;
+    globalThis.fetch = async (input, init) => {
+      requests.push({
+        path: new URL(String(input)).pathname,
+        method: init?.method ?? 'GET',
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+      });
+      if (denied) return new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403 });
+      if (init?.method === 'POST') return new Response(JSON.stringify({ workspace: { openAiHistory: 12 } }), { status: 200 });
+      return new Response(JSON.stringify({ workspace: [{ openAiHistory: 12 }] }), { status: 200 });
+    };
+    try {
+      const client = new AnythingLLMClient(async () => 'test-key');
+      assert.strictEqual(await client.getWorkspaceChatHistory('my workspace'), 12);
+      await client.updateWorkspaceChatHistory('my workspace', 12);
+      assert.deepStrictEqual(requests[1], {
+        path: '/api/v1/workspace/my%20workspace/update', method: 'POST', body: { openAiHistory: 12 },
+      });
+      await assert.rejects(client.updateWorkspaceChatHistory('my workspace', 51), /0 to 50/);
+      denied = true;
+      await assert.rejects(client.updateWorkspaceChatHistory('my workspace', 6), (err: unknown) =>
+        err instanceof AnythingLLMError && err.status === 403 && /workspace scope/i.test(err.message)
+      );
+      assert.strictEqual(requests.length, 3);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test('never sends client history on stream-chat even when passed by an older caller', async () => {
+    const originalFetch = globalThis.fetch;
+    let body: Record<string, unknown> | undefined;
+    globalThis.fetch = async (_input, init) => {
+      body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response('', { status: 200 });
+    };
+    try {
+      const client = new AnythingLLMClient(async () => 'test-key');
+      const options = {
+        message: 'Hello', threadSlug: 'default',
+        history: [{ role: 'user', content: 'must not be sent' }],
+      };
+      await client.streamChat('workspace', options, () => undefined);
+      assert.ok(body);
+      assert.strictEqual(body.history, undefined);
+      assert.strictEqual(body.message, 'Hello');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test('workspace chat history settings report server values and 403 without updating another workspace', async () => {
+    const originalFetch = globalThis.fetch;
+    const originalWorkspace = StateManager.instance.activeWorkspaceSlug;
+    const requests: string[] = [];
+    let denied = false;
+    globalThis.fetch = async (input, init) => {
+      requests.push(`${init?.method ?? 'GET'} ${new URL(String(input)).pathname}`);
+      if (denied) return new Response(JSON.stringify({ error: 'Forbidden' }), { status: 403 });
+      if (init?.method === 'POST') return new Response('{}', { status: 200 });
+      return new Response(JSON.stringify({ workspace: { openAiHistory: 6 } }), { status: 200 });
+    };
+    try {
+      StateManager.instance.setActiveWorkspace('settings-workspace');
+      const panel = createPanelHarness(new AnythingLLMClient(async () => 'test-key'));
+      const handler = panel as unknown as {
+        handleWorkspaceChatHistory(payload: { workspaceSlug: string; requestId: number }, value?: number): Promise<void>;
+      };
+      await handler.handleWorkspaceChatHistory({ workspaceSlug: 'settings-workspace', requestId: 1 });
+      assert.deepStrictEqual(panel.testOutbound.at(-1)?.payload, {
+        workspaceSlug: 'settings-workspace', requestId: 1, value: 6, updated: false,
+      });
+      await handler.handleWorkspaceChatHistory({ workspaceSlug: 'settings-workspace', requestId: 2 }, 6);
+      assert.deepStrictEqual(panel.testOutbound.at(-1)?.payload, {
+        workspaceSlug: 'settings-workspace', requestId: 2, value: 6, updated: true,
+      });
+      denied = true;
+      await handler.handleWorkspaceChatHistory({ workspaceSlug: 'settings-workspace', requestId: 3 }, 0);
+      assert.match(JSON.stringify(panel.testOutbound.at(-1)?.payload), /workspace scope/i);
+      const count = requests.length;
+      await handler.handleWorkspaceChatHistory({ workspaceSlug: 'other', requestId: 4 }, 0);
+      assert.strictEqual(requests.length, count);
+      assert.match(JSON.stringify(panel.testOutbound.at(-1)?.payload), /active workspace/i);
+    } finally {
+      globalThis.fetch = originalFetch;
+      StateManager.instance.setActiveWorkspace(originalWorkspace);
     }
   });
 
@@ -717,9 +902,9 @@ suite('Agent ReAct parsing and observations', () => {
       const ask = requests.find((request) => request.url.endsWith('/stream-chat'));
       assert.ok(ask);
       assert.strictEqual(new URL(ask.url).pathname, '/api/v1/workspace/clear-created-thread/thread/new-thread/stream-chat');
-      const body = JSON.parse(ask.body ?? '{}') as { history?: Array<{ content: string }> };
-      assert.ok(body.history?.some((message) => message.content === 'Question after clear'));
-      assert.ok(body.history?.every((message) => !message.content.includes('avocado')));
+      const body = JSON.parse(ask.body ?? '{}') as { history?: unknown; message: string };
+      assert.strictEqual(body.history, undefined);
+      assert.ok(body.message.startsWith('Question after clear'));
     } finally {
       globalThis.fetch = originalFetch;
       Logger.info = originalInfo;

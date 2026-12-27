@@ -3,6 +3,9 @@
 ## Unreleased
 
 ### Fixed
+- **#3:** Migrate legacy `globalState` chat transcripts to verified JSON files under `globalStorageUri/history/` before clearing old keys. Agent run audit logs remain under `globalStorageUri/agent-runs/`.
+- **#4:** Replace the ineffective Multi-turn Context toggle with active-workspace `openAiHistory` controls and scope-aware HTTP 403 errors. Stream requests no longer send ignored client history; the legacy setting remains deprecated for compatibility.
+- **#5:** Increase the VS Code test runner's Mocha timeout to 10 seconds for real-shell tests.
 - Invalid JSON tool arguments now include parser details and escaping guidance; three consecutive malformed tool calls or other blocked attempts stop early with `loop_detected` and partial-progress synthesis.
 - Thread lists now use `GET /v1/workspace/{slug}` and handle array/object workspace responses and blank thread names, with a chat-history fallback for older responses.
 - Workspace file tools now resolve absolute and relative paths inside the workspace correctly, including Windows drive-letter casing, and reject paths outside the workspace or through symbolic links.

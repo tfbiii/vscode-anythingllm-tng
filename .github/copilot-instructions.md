@@ -25,3 +25,4 @@ The following paths are relative to the configured API base URL:
 - Use native VS Code dialogs, not webview `prompt()` or `confirm()`.
 - Preserve strict Windows/POSIX workspace path containment in `src/agentTools.ts`.
 - Keep existing `anythingllm.*` command IDs and configuration keys unchanged.
+- Store chat transcripts under `globalStorageUri/history/` and agent run audit records under `globalStorageUri/agent-runs/`; do not put transcripts or agent steps in `globalState`. Migrate legacy histories only after verifying their files.

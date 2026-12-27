@@ -257,6 +257,39 @@ export class AnythingLLMClient {
     return res.workspace;
   }
 
+  async getWorkspaceChatHistory(slug: string): Promise<number> {
+    const res = await this.request<{ workspace?: { openAiHistory?: unknown } | Array<{ openAiHistory?: unknown }> }>(
+      'GET', `/v1/workspace/${encodeURIComponent(slug)}`
+    );
+    const workspace = Array.isArray(res.workspace) ? res.workspace[0] : res.workspace;
+    const value = workspace?.openAiHistory;
+    if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) {
+      throw new Error(`AnythingLLM did not return a valid openAiHistory value for workspace "${slug}".`);
+    }
+    return value;
+  }
+
+  async updateWorkspaceChatHistory(slug: string, openAiHistory: number): Promise<void> {
+    if (!Number.isInteger(openAiHistory) || openAiHistory < 0 || openAiHistory > 50) {
+      throw new Error('Workspace Chat History must be an integer from 0 to 50.');
+    }
+    const endpoint = `/v1/workspace/${encodeURIComponent(slug)}/update`;
+    try {
+      const result = await this.request<{ error?: unknown }>('POST', endpoint, { body: { openAiHistory } });
+      if (result?.error) {
+        throw new AnythingLLMError(`AnythingLLM rejected the workspace update: ${String(result.error)}`, 200, endpoint);
+      }
+    } catch (err) {
+      if (err instanceof AnythingLLMError && err.status === 403) {
+        throw new AnythingLLMError(
+          'Updating Workspace Chat History (openAiHistory) from VS Code requires an API key with workspace scope (HTTP 403).',
+          403, endpoint
+        );
+      }
+      throw err;
+    }
+  }
+
   /** List threads in a workspace, falling back to chat history on older servers. */
   async listThreads(slug: string): Promise<AnythingLLMThread[]> {
     type ApiThread = Omit<Partial<AnythingLLMThread>, 'name'> & { name?: string | null };
@@ -429,12 +462,6 @@ export class AnythingLLMClient {
     };
     if (options.sessionId) body.sessionId = options.sessionId;
     if (options.attachments) body.attachments = options.attachments;
-    if (options.history && options.history.length > 0) {
-      body.history = options.history.map((m) => ({
-        role: m.role,
-        content: m.content,
-      }));
-    }
     if (options.tools && options.tools.length > 0) {
       body.tools = options.tools;
     }

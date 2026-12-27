@@ -28,9 +28,9 @@ Click the ⚙️ button in the panel header to open settings with **6 tabs**:
 - **General** — default workspace, chat mode (chat/query), show citations, agent mode
 - **API** — base URL, API key (SecretStorage), test connection, timeout, retries
 - **Theme** — auto / dark / light + accent color (blue / purple / green / orange / pink) with live preview
-- **Agent & MCP** — planner strategy, max iterations, tool permissions, agent run history, MCP server management
+- **Agent & MCP** — planner strategy, max iterations, workspace chat history, tool permissions, agent run history, MCP server management
 - **Usage** — token & cost stats, budget warning, reset
-- **Advanced** — telemetry toggle, multi-turn context, `<think>` collapse, status bar, danger zone (clear API key)
+- **Advanced** — telemetry toggle, `<think>` collapse, status bar, danger zone (clear API key)
 
 ### 🤖 Tier 3 — Agentic Mode
 An autonomous AI Agent for complex goals. Instead of chatting directly, the agent will:
@@ -100,6 +100,9 @@ Invoke in the VS Code Chat view (`Ctrl/Cmd+L`):
 ### 🧵 Thread Synchronization
 - Creating or selecting a thread activates it for both `/ask` chat and `/agent` runs. Non-default threads use AnythingLLM's thread-specific `POST /v1/workspace/{workspaceSlug}/thread/{threadSlug}/stream-chat` route; the slug is part of the URL rather than an ignored workspace-level request field.
 - Chat history and drafts are scoped independently by workspace and thread.
+- Local chat sessions (including pinned messages and embedded agent steps) are stored as JSON under `globalStorageUri/history/<hashed-key>.json`; agent run audit records are stored under `globalStorageUri/agent-runs/`. On activation, legacy `globalState` histories are migrated and verified before their old keys are removed (#3). If migration fails or conflicts with an existing file, the legacy data is retained and an error is shown.
+- In **Settings > Agent & MCP**, **Workspace Chat History (`openAiHistory`)** reads the active workspace's server-side memory setting and updates it with an integer from 0 to 50. Presets provide `0` for Agent Mode and `6` for Ask Mode; they do not switch automatically. The setting affects all chats in that AnythingLLM workspace. Updating requires an API key with `workspace` scope; HTTP 403 displays a scope notice (#4).
+- AnythingLLM ignores client-sent `history` on `/stream-chat`; the legacy `anythingllm.multiTurnContext` setting is retained for compatibility but has no effect (#4).
 - Thread listings come from workspace details; older responses without threads fall back to workspace chat history.
 - **Clear Chat** uses the Extension Host's active thread and the Developer API's `reset: true` chat request to reset server-side LLM context for either the default or a custom thread. It clears local chat while retaining pinned messages for display, without resending those retained messages as multi-turn context. Historical messages remain visible in the AnythingLLM web UI; the API reset does not delete them. The Output channel logs the POST URL, thread slug, and response summary. Server failures and aborts are shown in the panel and local history is preserved.
 
@@ -120,8 +123,8 @@ Invoke in the VS Code Chat view (`Ctrl/Cmd+L`):
 5. Native function-calling API integration
 
 **UX (P2)**
-6. Chat history persistence (per-workspace, via `globalState`)
-7. Multi-turn context (sends last N messages with each request)
+6. Chat history persistence (per-workspace and thread, via `globalStorageUri`)
+7. Workspace-controlled server-side chat history (`openAiHistory`)
 8. Code block enhancement — syntax highlighting + copy + insert + apply diff
 9. Workspace document management UI (list / delete / re-embed)
 10. Slash command autocomplete popup
@@ -237,7 +240,7 @@ Access via `File → Preferences → Settings` → search "AnythingLLM":
 | `anythingllm.uiAccent` | `blue` | Accent color for buttons, badges, citations, agent plan: `blue` / `purple` / `green` / `orange` / `pink` |
 | `anythingllm.agentPlanner` | `react` | Planner strategy: `react` / `heuristic` / `llm` / `native` |
 | `anythingllm.agentMaxIterations` | `5` | Max ReAct iterations before the agent must synthesize a final answer (1–20) |
-| `anythingllm.multiTurnContext` | `true` | Send the last 10 messages as context to the LLM (multi-turn conversation) |
+| `anythingllm.multiTurnContext` | `true` | Deprecated; no effect. Use Workspace Chat History in the Chat Panel settings |
 | `anythingllm.thinkBlocksCollapsed` | `true` | Auto-collapse AI reasoning (`<think>` / chain-of-thought). Click to expand |
 | `anythingllm.showStatusBar` | `true` | Show a status bar item (active workspace + agent mode + token count) |
 | `anythingllm.costBudgetUsd` | `1.0` | Daily cost budget in USD. A warning appears when the estimate exceeds this |
@@ -258,7 +261,7 @@ anythingllm-vscode/
 │   ├── agentPermissions.ts     # Tool permission / confirmation gate
 │   ├── agentRunHistory.ts      # Agent run audit log on disk
 │   ├── mcpClient.ts            # MCP (Model Context Protocol) client
-│   ├── historyStore.ts         # Per-workspace chat history (globalState)
+│   ├── historyStore.ts         # Per-workspace/thread chat history on disk
 │   ├── tokenTracker.ts         # Token & cost estimation
 │   ├── statusBar.ts            # Status bar item
 │   ├── config.ts               # Settings.json wrapper
@@ -311,6 +314,12 @@ npm run check-types
 npm run lint
 ```
 
+### Tests
+```bash
+npm test
+```
+The VS Code test runner uses a 10-second Mocha timeout for real-shell tests on Windows (#5).
+
 ### Production build (minified)
 ```bash
 npm run package
@@ -318,9 +327,7 @@ npm run package
 
 ### Package as .vsix (for distribution)
 ```bash
-npm install -g @vscode/vsce
-vsce package
-# Output: anythingllm-vscode-0.3.0.vsix
+npx @vscode/vsce package --no-dependencies -o .\anythingllm-tng.vsix
 ```
 
 Install the .vsix:

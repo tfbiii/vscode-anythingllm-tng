@@ -111,8 +111,6 @@ export interface ChatRequestOptions {
   threadSlug: string;
   sessionId?: string;
   attachments?: Array<{ name: string; content: string }>;
-  /** Multi-turn conversation history (newest last) */
-  history?: ChatMessage[];
   /** Native function/tool definitions for models that support them */
   tools?: NativeToolDefinition[];
   /** Image attachments (base64 data URLs) for multimodal models */
@@ -244,7 +242,7 @@ export interface ChatMessage {
   excludeFromContext?: boolean;
   /** Agent steps (if message is from agent run) */
   agentSteps?: AgentStep[];
-  /** Image attachments as data URLs (preview only — not persisted in globalState) */
+  /** Image attachments as data URLs for preview */
   imagePreviews?: string[];
   /** Tool calls emitted by this message */
   toolCalls?: NativeToolCall[];

@@ -13,10 +13,21 @@ import {
   ThreadTreeDataProvider,
 } from './treeViews';
 import { Config } from './config';
+import { HistoryStore } from './historyStore';
 
-export function activate(context: vscode.ExtensionContext): void {
+export async function activate(context: vscode.ExtensionContext): Promise<void> {
   Logger.init(context);
   Logger.info(`Activating AnythingLLM extension v${context.extension.packageJSON?.version}`);
+
+  const historyStore = new HistoryStore(context);
+  try {
+    await historyStore.initialize();
+  } catch (err) {
+    Logger.error('Failed to migrate chat history', err);
+    const message = err instanceof Error ? err.message : String(err);
+    void vscode.window.showErrorMessage(`AnythingLLM could not migrate chat history: ${message}. Legacy data was retained.`);
+    throw err;
+  }
 
   // ─── Init core services ────────────────────────────────────────────────
   const secrets = new SecretStore(context);
@@ -103,7 +114,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   // ─── Chat Panel (Webview) ──────────────────────────────────────────────
-  const chatPanel = ChatPanelProvider.getInstance(context, client, secrets);
+  const chatPanel = ChatPanelProvider.getInstance(context, client, secrets, historyStore);
   context.subscriptions.push(
     threadView.onDidChangeSelection(({ selection }) => {
       const thread = selection[0];

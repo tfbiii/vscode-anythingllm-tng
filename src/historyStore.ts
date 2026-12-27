@@ -1,13 +1,14 @@
 import * as vscode from 'vscode';
+import { createHash, randomUUID } from 'crypto';
 import { Logger } from './logger';
 import type { ChatMessage, ChatSession } from './types';
 
 /**
- * Chat history persistence to VS Code globalState.
+ * Chat history persistence under VS Code globalStorageUri.
  *
  * - One active session per workspace and AnythingLLM thread
  * - Auto-saves on every new message
- * - Multi-turn context: sends the last N messages to the LLM as history
+ * - Legacy globalState histories are migrated before use
  * - Supports pin / bookmark
  * - Supports export to Markdown / JSON
  */
@@ -16,10 +17,91 @@ const STORAGE_KEY_PREFIX = 'anythingllm.chatHistory.';
 const ACTIVE_SESSION_KEY_PREFIX = 'anythingllm.activeSession.';
 const MAX_SESSIONS_PER_WORKSPACE = 5;
 const MAX_MESSAGES_PER_SESSION = 200;
-const MAX_CONTEXT_MESSAGES = 10; // Last N messages sent as multi-turn context
+const MAX_CONTEXT_MESSAGES = 10;
 
 export class HistoryStore {
+  private initialization: Promise<void> | undefined;
+  private mutation: Promise<void> = Promise.resolve();
+
   constructor(private context: vscode.ExtensionContext) {}
+
+  initialize(): Promise<void> {
+    if (!this.initialization) {
+      this.initialization = this.migrateLegacyHistories().catch((err: unknown) => {
+        this.initialization = undefined;
+        throw err;
+      });
+    }
+    return this.initialization;
+  }
+
+  private mutate<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.mutation.then(operation);
+    this.mutation = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
+  private get historyDir(): vscode.Uri {
+    return vscode.Uri.joinPath(this.context.globalStorageUri, 'history');
+  }
+
+  private historyUri(key: string): vscode.Uri {
+    const name = createHash('sha256').update(key, 'utf8').digest('hex');
+    return vscode.Uri.joinPath(this.historyDir, `${name}.json`);
+  }
+
+  private async readHistory(uri: vscode.Uri): Promise<ChatSession[] | undefined> {
+    let data: Uint8Array;
+    try {
+      data = await vscode.workspace.fs.readFile(uri);
+    } catch (err) {
+      if (err instanceof vscode.FileSystemError && err.code === 'FileNotFound') return undefined;
+      throw err;
+    }
+    const sessions: unknown = JSON.parse(Buffer.from(data).toString('utf8'));
+    if (!Array.isArray(sessions)) throw new Error(`Invalid chat history file: ${uri.fsPath}`);
+    return sessions as ChatSession[];
+  }
+
+  private async writeHistory(uri: vscode.Uri, sessions: ChatSession[], overwrite: boolean): Promise<void> {
+    await vscode.workspace.fs.createDirectory(this.historyDir);
+    const data = Buffer.from(JSON.stringify(sessions), 'utf8');
+    const temp = vscode.Uri.joinPath(this.historyDir, `${randomUUID()}.tmp`);
+    try {
+      await vscode.workspace.fs.writeFile(temp, data);
+      const written = await vscode.workspace.fs.readFile(temp);
+      if (!Buffer.from(written).equals(data)) throw new Error(`Failed to verify chat history: ${uri.fsPath}`);
+      await vscode.workspace.fs.rename(temp, uri, { overwrite });
+    } catch (err) {
+      try {
+        await vscode.workspace.fs.delete(temp);
+      } catch (cleanupErr) {
+        if (!(cleanupErr instanceof vscode.FileSystemError && cleanupErr.code === 'FileNotFound')) {
+          Logger.warn(`Failed to clean up temporary chat history: ${temp.fsPath}`, cleanupErr);
+        }
+      }
+      throw err;
+    }
+    const saved = await vscode.workspace.fs.readFile(uri);
+    if (!Buffer.from(saved).equals(data)) throw new Error(`Failed to verify chat history: ${uri.fsPath}`);
+  }
+
+  private async migrateLegacyHistories(): Promise<void> {
+    for (const key of this.context.globalState.keys().filter((item) => item.startsWith(STORAGE_KEY_PREFIX))) {
+      const legacy = this.context.globalState.get<unknown>(key);
+      if (!Array.isArray(legacy)) throw new Error(`Invalid legacy chat history: ${key}`);
+      const uri = this.historyUri(key);
+      const existing = await this.readHistory(uri);
+      if (existing !== undefined) {
+        if (JSON.stringify(existing) !== JSON.stringify(legacy)) {
+          throw new Error(`Cannot migrate ${key}: existing history differs from legacy data.`);
+        }
+      } else {
+        await this.writeHistory(uri, legacy as ChatSession[], false);
+      }
+      await this.context.globalState.update(key, undefined);
+    }
+  }
 
   // ─────────────────────────────────────────────────────────────────────────────
   // Session management
@@ -41,6 +123,10 @@ export class HistoryStore {
    * Get or create active session for a workspace.
    */
   async getOrCreateSession(workspaceSlug: string, threadSlug = 'default'): Promise<ChatSession> {
+    return this.mutate(() => this.getOrCreateSessionUnlocked(workspaceSlug, threadSlug));
+  }
+
+  private async getOrCreateSessionUnlocked(workspaceSlug: string, threadSlug: string): Promise<ChatSession> {
     const activeId = this.context.globalState.get<string | undefined>(this.activeKey(workspaceSlug, threadSlug));
     const sessions = await this.listSessions(workspaceSlug, threadSlug);
 
@@ -69,26 +155,28 @@ export class HistoryStore {
    * Start a brand new session (clearing active).
    */
   async newSession(workspaceSlug: string, threadSlug = 'default'): Promise<ChatSession> {
-    const session: ChatSession = {
-      id: this.generateId(),
-      workspaceSlug,
-      threadSlug,
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-      title: 'New Chat',
-      messages: [],
-    };
-    const sessions = await this.listSessions(workspaceSlug, threadSlug);
-    sessions.unshift(session);
-    // Trim old sessions
-    const trimmed = sessions.slice(0, MAX_SESSIONS_PER_WORKSPACE);
-    await this.saveSessions(workspaceSlug, threadSlug, trimmed);
-    await this.setActiveSession(workspaceSlug, session.id, threadSlug);
-    return session;
+    return this.mutate(async () => {
+      const session: ChatSession = {
+        id: this.generateId(),
+        workspaceSlug,
+        threadSlug,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        title: 'New Chat',
+        messages: [],
+      };
+      const sessions = await this.listSessions(workspaceSlug, threadSlug);
+      sessions.unshift(session);
+      const trimmed = sessions.slice(0, MAX_SESSIONS_PER_WORKSPACE);
+      await this.saveSessions(workspaceSlug, threadSlug, trimmed);
+      await this.setActiveSession(workspaceSlug, session.id, threadSlug);
+      return session;
+    });
   }
 
   async listSessions(workspaceSlug: string, threadSlug = 'default'): Promise<ChatSession[]> {
-    return this.context.globalState.get<ChatSession[]>(this.sessionKey(workspaceSlug, threadSlug), []);
+    await this.initialize();
+    return (await this.readHistory(this.historyUri(this.sessionKey(workspaceSlug, threadSlug)))) ?? [];
   }
 
   async setActiveSession(workspaceSlug: string, sessionId: string, threadSlug = 'default'): Promise<void> {
@@ -96,7 +184,8 @@ export class HistoryStore {
   }
 
   private async saveSessions(workspaceSlug: string, threadSlug: string, sessions: ChatSession[]): Promise<void> {
-    await this.context.globalState.update(this.sessionKey(workspaceSlug, threadSlug), sessions);
+    await this.initialize();
+    await this.writeHistory(this.historyUri(this.sessionKey(workspaceSlug, threadSlug)), sessions, true);
   }
 
   // ─────────────────────────────────────────────────────────────────────────────
@@ -104,26 +193,28 @@ export class HistoryStore {
   // ─────────────────────────────────────────────────────────────────────────────
 
   async addMessage(workspaceSlug: string, message: ChatMessage, threadSlug = 'default'): Promise<void> {
-    const session = await this.getOrCreateSession(workspaceSlug, threadSlug);
-    session.messages.push(message);
-    session.updatedAt = Date.now();
+    return this.mutate(async () => {
+      const session = await this.getOrCreateSessionUnlocked(workspaceSlug, threadSlug);
+      session.messages.push(message);
+      session.updatedAt = Date.now();
 
-    // Auto-title from first user message
-    if (session.title === 'New Chat' && message.role === 'user') {
-      session.title = message.content.slice(0, 60) + (message.content.length > 60 ? '...' : '');
-    }
+      // Auto-title from first user message
+      if (session.title === 'New Chat' && message.role === 'user') {
+        session.title = message.content.slice(0, 60) + (message.content.length > 60 ? '...' : '');
+      }
 
-    // Trim if exceeds max
-    if (session.messages.length > MAX_MESSAGES_PER_SESSION) {
-      session.messages = session.messages.slice(-MAX_MESSAGES_PER_SESSION);
-    }
+      // Trim if exceeds max
+      if (session.messages.length > MAX_MESSAGES_PER_SESSION) {
+        session.messages = session.messages.slice(-MAX_MESSAGES_PER_SESSION);
+      }
 
-    const sessions = await this.listSessions(workspaceSlug, threadSlug);
-    const idx = sessions.findIndex((s) => s.id === session.id);
-    if (idx >= 0) {
-      sessions[idx] = session;
-      await this.saveSessions(workspaceSlug, threadSlug, sessions);
-    }
+      const sessions = await this.listSessions(workspaceSlug, threadSlug);
+      const idx = sessions.findIndex((s) => s.id === session.id);
+      if (idx >= 0) {
+        sessions[idx] = session;
+        await this.saveSessions(workspaceSlug, threadSlug, sessions);
+      }
+    });
   }
 
   async updateMessage(
@@ -132,49 +223,55 @@ export class HistoryStore {
     patch: Partial<ChatMessage>,
     threadSlug = 'default'
   ): Promise<void> {
-    const session = await this.getOrCreateSession(workspaceSlug, threadSlug);
-    const idx = session.messages.findIndex((m) => m.id === messageId);
-    if (idx >= 0) {
-      session.messages[idx] = { ...session.messages[idx], ...patch };
-      const sessions = await this.listSessions(workspaceSlug, threadSlug);
-      const sIdx = sessions.findIndex((s) => s.id === session.id);
-      if (sIdx >= 0) {
-        sessions[sIdx] = session;
-        await this.saveSessions(workspaceSlug, threadSlug, sessions);
+    return this.mutate(async () => {
+      const session = await this.getOrCreateSessionUnlocked(workspaceSlug, threadSlug);
+      const idx = session.messages.findIndex((m) => m.id === messageId);
+      if (idx >= 0) {
+        session.messages[idx] = { ...session.messages[idx], ...patch };
+        const sessions = await this.listSessions(workspaceSlug, threadSlug);
+        const sIdx = sessions.findIndex((s) => s.id === session.id);
+        if (sIdx >= 0) {
+          sessions[sIdx] = session;
+          await this.saveSessions(workspaceSlug, threadSlug, sessions);
+        }
       }
-    }
+    });
   }
 
   async togglePin(workspaceSlug: string, messageId: string, threadSlug = 'default'): Promise<boolean> {
-    const session = await this.getOrCreateSession(workspaceSlug, threadSlug);
-    const msg = session.messages.find((m) => m.id === messageId);
-    if (!msg) return false;
-    msg.pinned = !msg.pinned;
-    const sessions = await this.listSessions(workspaceSlug, threadSlug);
-    const idx = sessions.findIndex((s) => s.id === session.id);
-    if (idx >= 0) {
-      sessions[idx] = session;
-      await this.saveSessions(workspaceSlug, threadSlug, sessions);
-    }
-    return !!msg.pinned;
+    return this.mutate(async () => {
+      const session = await this.getOrCreateSessionUnlocked(workspaceSlug, threadSlug);
+      const msg = session.messages.find((m) => m.id === messageId);
+      if (!msg) return false;
+      msg.pinned = !msg.pinned;
+      const sessions = await this.listSessions(workspaceSlug, threadSlug);
+      const idx = sessions.findIndex((s) => s.id === session.id);
+      if (idx >= 0) {
+        sessions[idx] = session;
+        await this.saveSessions(workspaceSlug, threadSlug, sessions);
+      }
+      return !!msg.pinned;
+    });
   }
 
   async clearSession(workspaceSlug: string, threadSlug = 'default'): Promise<void> {
-    const session = await this.getOrCreateSession(workspaceSlug, threadSlug);
-    // Keep bookmarks visible without replaying their pre-reset content.
-    session.messages = session.messages
-      .filter((m) => m.pinned)
-      .map((m) => ({ ...m, excludeFromContext: true }));
-    const sessions = await this.listSessions(workspaceSlug, threadSlug);
-    const idx = sessions.findIndex((s) => s.id === session.id);
-    if (idx >= 0) {
-      sessions[idx] = session;
-      await this.saveSessions(workspaceSlug, threadSlug, sessions);
-    }
+    return this.mutate(async () => {
+      const session = await this.getOrCreateSessionUnlocked(workspaceSlug, threadSlug);
+      // Keep bookmarks visible without replaying their pre-reset content.
+      session.messages = session.messages
+        .filter((m) => m.pinned)
+        .map((m) => ({ ...m, excludeFromContext: true }));
+      const sessions = await this.listSessions(workspaceSlug, threadSlug);
+      const idx = sessions.findIndex((s) => s.id === session.id);
+      if (idx >= 0) {
+        sessions[idx] = session;
+        await this.saveSessions(workspaceSlug, threadSlug, sessions);
+      }
+    });
   }
 
   /**
-   * Get the most recent N messages for multi-turn context.
+   * Get the most recent N messages eligible for local context.
    * Excludes system messages and only returns those with content.
    */
   async getMultiTurnContext(

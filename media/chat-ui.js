@@ -40,6 +40,7 @@
       accent: 'blue',
     },
     settings: null,
+    workspaceHistoryRequestId: 0,
   };
 
   // Persisted UI state via VS Code webview state API
@@ -219,7 +220,8 @@
 
   function setActiveConversation(workspaceSlug, threadSlug) {
     const nextThreadSlug = threadSlug || 'default';
-    const changed = state.activeWorkspaceSlug !== workspaceSlug || state.activeThreadSlug !== nextThreadSlug;
+    const workspaceChanged = state.activeWorkspaceSlug !== workspaceSlug;
+    const changed = workspaceChanged || state.activeThreadSlug !== nextThreadSlug;
     if (changed) {
       saveCurrentDraft();
       state.activeWorkspaceSlug = workspaceSlug;
@@ -234,6 +236,9 @@
       state.activeThreadSlug = nextThreadSlug;
     }
     persistUiState();
+    if (workspaceChanged && !els.settingsModal.classList.contains('hidden')) {
+      loadWorkspaceChatHistory();
+    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -679,6 +684,27 @@
         }
         break;
 
+      case 'workspaceChatHistory':
+        if (msg.payload.requestId !== state.workspaceHistoryRequestId ||
+            msg.payload.workspaceSlug !== state.activeWorkspaceSlug) break;
+        {
+          const input = document.getElementById('set-workspace-history');
+          const status = document.getElementById('workspace-history-status');
+          const apply = document.getElementById('btn-save-workspace-history');
+          if (!input || !status || !apply) break;
+          apply.disabled = false;
+          status.className = 'setting-status ' + (msg.payload.error ? 'error' : 'ok');
+          if (msg.payload.error) {
+            status.textContent = msg.payload.error;
+          } else {
+            input.value = msg.payload.value;
+            status.textContent = msg.payload.updated
+              ? `Saved. Server value: ${msg.payload.value}.`
+              : `Server value: ${msg.payload.value}.`;
+          }
+        }
+        break;
+
       case 'apiConnectionResult':
         {
           const el = document.getElementById('api-conn-status');
@@ -782,6 +808,7 @@
     if (activeSlug) {
       setActiveConversation(activeSlug, state.activeThreadSlug);
     } else if (workspaces.length > 0 && !state.activeWorkspaceSlug) {
+      vscode.postMessage({ type: 'selectWorkspace', payload: { slug: workspaces[0].slug } });
       setActiveConversation(workspaces[0].slug, 'default');
       els.workspaceSelect.value = workspaces[0].slug;
     }
@@ -901,6 +928,24 @@
     vscode.postMessage({ type: 'getStats' });
     renderSettingsModal();
     els.settingsModal.classList.remove('hidden');
+    loadWorkspaceChatHistory();
+  }
+
+  function loadWorkspaceChatHistory() {
+    const input = document.getElementById('set-workspace-history');
+    const status = document.getElementById('workspace-history-status');
+    const apply = document.getElementById('btn-save-workspace-history');
+    const requestId = ++state.workspaceHistoryRequestId;
+    if (!input || !status || !apply) return;
+    input.value = '';
+    apply.disabled = true;
+    status.className = 'setting-status';
+    if (!state.activeWorkspaceSlug) {
+      status.textContent = 'Select a workspace to view its chat history setting.';
+      return;
+    }
+    status.textContent = `Loading server value for ${state.activeWorkspaceSlug}...`;
+    vscode.postMessage({ type: 'getWorkspaceChatHistory', payload: { workspaceSlug: state.activeWorkspaceSlug, requestId } });
   }
 
   function closeSettings() {
@@ -983,15 +1028,15 @@
       </div>
 
       <div class="setting-row">
-        <label class="setting-label">Multi-turn Context</label>
-        <span class="setting-desc">Send the last 10 messages as context to the LLM (more contextual answers).</span>
+        <label class="setting-label" for="set-workspace-history">Workspace Chat History (openAiHistory)</label>
+        <span class="setting-desc">Server-side conversation memory for the active workspace. Updating requires an API key with workspace scope. This affects all chats in the workspace.</span>
         <div class="setting-control">
-          <label class="setting-toggle">
-            <input type="checkbox" id="set-multi-turn" />
-            <span class="toggle-switch"></span>
-            <span id="multi-turn-toggle-label">On</span>
-          </label>
+          <input type="number" class="setting-input" id="set-workspace-history" min="0" max="50" step="1" />
+          <button class="btn-secondary" id="history-preset-agent" type="button">0 (Agent Mode)</button>
+          <button class="btn-secondary" id="history-preset-ask" type="button">6 (Ask Mode)</button>
+          <button class="btn-secondary" id="btn-save-workspace-history" type="button" disabled>Update Workspace</button>
         </div>
+        <span class="setting-status" id="workspace-history-status" role="status"></span>
       </div>
 
       <div class="setting-row">
@@ -1336,8 +1381,6 @@
     // v0.3.0 new fields
     set('set-agent-planner', s.agentPlanner || 'react');
     set('set-agent-max-iter', s.agentMaxIterations ?? 5);
-    check('set-multi-turn', s.multiTurnContext !== false);
-    updateToggleLabel('set-multi-turn', 'multi-turn-toggle-label');
     check('set-think-collapsed', s.thinkBlocksCollapsed !== false);
     updateToggleLabel('set-think-collapsed', 'think-collapsed-toggle-label');
     check('set-auto-start-mcp', s.autoStartMcp !== false);
@@ -1420,7 +1463,7 @@
     });
 
     // Toggle labels
-    ['set-show-citations', 'set-agent-mode', 'set-telemetry', 'set-multi-turn', 'set-think-collapsed', 'set-auto-start-mcp'].forEach((id) => {
+    ['set-show-citations', 'set-agent-mode', 'set-telemetry', 'set-think-collapsed', 'set-auto-start-mcp'].forEach((id) => {
       const cb = document.getElementById(id);
       if (cb) {
         cb.addEventListener('change', () => {
@@ -1428,13 +1471,34 @@
             'set-show-citations': 'citations-toggle-label',
             'set-agent-mode': 'agent-toggle-label',
             'set-telemetry': 'telemetry-toggle-label',
-            'set-multi-turn': 'multi-turn-toggle-label',
             'set-think-collapsed': 'think-collapsed-toggle-label',
             'set-auto-start-mcp': 'mcp-toggle-label',
           };
           updateToggleLabel(id, labelMap[id]);
         });
       }
+    });
+
+    onId('history-preset-agent', 'click', () => { document.getElementById('set-workspace-history').value = '0'; });
+    onId('history-preset-ask', 'click', () => { document.getElementById('set-workspace-history').value = '6'; });
+    onId('btn-save-workspace-history', 'click', () => {
+      const input = document.getElementById('set-workspace-history');
+      const status = document.getElementById('workspace-history-status');
+      const raw = input.value.trim();
+      const value = Number(raw);
+      if (!raw || !Number.isInteger(value) || value < 0 || value > 50) {
+        status.className = 'setting-status error';
+        status.textContent = 'Enter a whole number from 0 to 50.';
+        return;
+      }
+      const requestId = ++state.workspaceHistoryRequestId;
+      document.getElementById('btn-save-workspace-history').disabled = true;
+      status.className = 'setting-status';
+      status.textContent = 'Updating workspace...';
+      vscode.postMessage({
+        type: 'updateWorkspaceChatHistory',
+        payload: { workspaceSlug: state.activeWorkspaceSlug, requestId, value },
+      });
     });
 
     // Theme swatches
@@ -1473,19 +1537,12 @@
         // v0.3.0
         agentPlanner: document.getElementById('set-agent-planner')?.value,
         agentMaxIterations: parseInt(document.getElementById('set-agent-max-iter')?.value, 10),
-        multiTurnContext: document.getElementById('set-multi-turn')?.checked,
         thinkBlocksCollapsed: document.getElementById('set-think-collapsed')?.checked,
         autoStartMcp: document.getElementById('set-auto-start-mcp')?.checked,
         costBudgetUsd: parseFloat(document.getElementById('set-cost-budget')?.value || '1.0'),
       };
       // Apply agent mode immediately
       setAgentMode(!!payload.agentMode);
-      // Update multi-turn hint
-      const mt = document.getElementById('multi-turn-hint');
-      if (mt) {
-        mt.textContent = payload.multiTurnContext ? '🔗 Multi-turn: ON' : '🔗 Multi-turn: OFF';
-        mt.classList.toggle('disabled', !payload.multiTurnContext);
-      }
       persistUiState();
       vscode.postMessage({ type: 'saveSettings', payload });
     });

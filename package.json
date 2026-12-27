@@ -379,7 +379,7 @@
         "anythingllm.multiTurnContext": {
           "type": "boolean",
           "default": true,
-          "description": "Send the last 10 messages as context to the LLM (multi-turn conversation)."
+          "deprecationMessage": "This legacy setting has no effect. Use Workspace Chat History (openAiHistory) in the Chat Panel settings."
         },
         "anythingllm.thinkBlocksCollapsed": {
           "type": "boolean",

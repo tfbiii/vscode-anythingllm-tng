@@ -35,6 +35,8 @@ type InboundMessage =
   | { type: 'getStats' }
   | { type: 'getSettings' }
   | { type: 'saveSettings'; payload: Partial<ExtensionSettings> }
+  | { type: 'getWorkspaceChatHistory'; payload: { workspaceSlug: string; requestId: number } }
+  | { type: 'updateWorkspaceChatHistory'; payload: { workspaceSlug: string; requestId: number; value: number } }
   | { type: 'verifyApiConnection'; payload: { baseUrl: string } }
   | { type: 'resetTelemetry' }
   | { type: 'clearApiKey' }
@@ -69,7 +71,6 @@ interface ExtensionSettings {
   // v0.3.0
   agentPlanner: 'heuristic' | 'llm' | 'react' | 'native';
   agentMaxIterations: number;
-  multiTurnContext: boolean;
   mcpServers: Array<{ id: string; name: string; command: string; args?: string[]; enabled: boolean }>;
   costBudgetUsd: number;
   showStatusBar: boolean;
@@ -102,10 +103,11 @@ export class ChatPanelProvider {
   constructor(
     private context: vscode.ExtensionContext,
     private client: AnythingLLMClient,
-    private secrets: SecretStore
+    private secrets: SecretStore,
+    historyStore?: HistoryStore
   ) {
     this.agent = new Agent(client);
-    this.historyStore = new HistoryStore(context);
+    this.historyStore = historyStore ?? new HistoryStore(context);
     this.tokenTracker = new TokenTracker();
     this.mcpClient = new McpClient();
     this.agentRunHistory = new AgentRunHistory(context);
@@ -114,10 +116,11 @@ export class ChatPanelProvider {
   static getInstance(
     context: vscode.ExtensionContext,
     client: AnythingLLMClient,
-    secrets: SecretStore
+    secrets: SecretStore,
+    historyStore?: HistoryStore
   ): ChatPanelProvider {
     if (!this.instance) {
-      this.instance = new ChatPanelProvider(context, client, secrets);
+      this.instance = new ChatPanelProvider(context, client, secrets, historyStore);
     }
     return this.instance;
   }
@@ -156,6 +159,10 @@ export class ChatPanelProvider {
       null,
       this.disposables
     );
+
+    this.disposables.push(StateManager.instance.onDidChangeWorkspace((slug) => {
+      this.send({ type: 'activeWorkspace', payload: { slug, threadSlug: StateManager.instance.getActiveThreadSlug(slug) } });
+    }));
 
     this.pushInitialState();
   }
@@ -301,6 +308,12 @@ export class ChatPanelProvider {
           break;
         case 'saveSettings':
           await this.handleSaveSettings(msg.payload);
+          break;
+        case 'getWorkspaceChatHistory':
+          await this.handleWorkspaceChatHistory(msg.payload);
+          break;
+        case 'updateWorkspaceChatHistory':
+          await this.handleWorkspaceChatHistory(msg.payload, msg.payload.value);
           break;
         case 'verifyApiConnection':
           await this.handleVerifyApiConnection(msg.payload.baseUrl);
@@ -456,12 +469,6 @@ export class ChatPanelProvider {
       }
     }
 
-    // Multi-turn context
-    const multiTurnEnabled = Config.section.get<boolean>('multiTurnContext', true);
-    const history = multiTurnEnabled
-      ? await this.historyStore.getMultiTurnContext(payload.workspaceSlug, 10, threadSlug)
-      : undefined;
-
     this.send({ type: 'chatStart', payload: { command: payload.command } });
 
     this.abortController = new AbortController();
@@ -477,7 +484,6 @@ export class ChatPanelProvider {
           message: finalMessage,
           mode: Config.chatMode,
           threadSlug,
-          history,
           images: payload.images,
         },
         (chunk: ChatStreamChunk) => {
@@ -1110,7 +1116,6 @@ export class ChatPanelProvider {
       // v0.3.0
       if (payload.agentPlanner !== undefined) await section.update('agentPlanner', payload.agentPlanner, targets);
       if (payload.agentMaxIterations !== undefined) await section.update('agentMaxIterations', payload.agentMaxIterations, targets);
-      if (payload.multiTurnContext !== undefined) await section.update('multiTurnContext', payload.multiTurnContext, targets);
       if (payload.mcpServers !== undefined) await section.update('mcpServers', payload.mcpServers, targets);
       if (payload.costBudgetUsd !== undefined) {
         await section.update('costBudgetUsd', payload.costBudgetUsd, targets);
@@ -1137,6 +1142,33 @@ export class ChatPanelProvider {
     }
   }
 
+  private async handleWorkspaceChatHistory(
+    payload: { workspaceSlug: string; requestId: number },
+    value?: number
+  ): Promise<void> {
+    const { workspaceSlug, requestId } = payload;
+    let updated = false;
+    try {
+      if (!workspaceSlug || workspaceSlug !== StateManager.instance.activeWorkspaceSlug) {
+        throw new Error('Select an active workspace before changing Workspace Chat History.');
+      }
+      if (value !== undefined) {
+        await this.client.updateWorkspaceChatHistory(workspaceSlug, value);
+        updated = true;
+      }
+      const current = await this.client.getWorkspaceChatHistory(workspaceSlug);
+      this.send({ type: 'workspaceChatHistory', payload: { workspaceSlug, requestId, value: current, updated } });
+    } catch (err) {
+      Logger.warn('Failed to access Workspace Chat History', err);
+      let message = err instanceof Error ? err.message : String(err);
+      if (err instanceof AnythingLLMError && err.status === 403 && !/workspace scope/i.test(message)) {
+        message = 'Accessing Workspace Chat History requires an API key with workspace scope (HTTP 403).';
+      }
+      if (updated) message = `The update was accepted, but the server value could not be refreshed: ${message}`;
+      this.send({ type: 'workspaceChatHistory', payload: { workspaceSlug, requestId, error: message } });
+    }
+  }
+
   private async sendSettings(): Promise<void> {
     const section = vscode.workspace.getConfiguration('anythingllm');
     const settings: ExtensionSettings = {
@@ -1154,7 +1186,6 @@ export class ChatPanelProvider {
       // v0.3.0
       agentPlanner: section.get<'heuristic' | 'llm' | 'react' | 'native'>('agentPlanner', 'react'),
       agentMaxIterations: section.get<number>('agentMaxIterations', 5),
-      multiTurnContext: section.get<boolean>('multiTurnContext', true),
       mcpServers: section.get<Array<{ id: string; name: string; command: string; args?: string[]; enabled: boolean }>>('mcpServers', []),
       costBudgetUsd: section.get<number>('costBudgetUsd', 1.0),
       showStatusBar: section.get<boolean>('showStatusBar', true),
@@ -1300,7 +1331,7 @@ export class ChatPanelProvider {
       <div class="welcome">
         <div class="welcome-icon">⚡</div>
         <h2>AnythingLLM Chat v0.3.0</h2>
-        <p>Chat with your AnythingLLM documents & workspaces, with Agent, MCP, multi-turn context, and much more.</p>
+        <p>Chat with your AnythingLLM documents & workspaces, with Agent, MCP, server-side conversation history, and much more.</p>
         <div class="welcome-tips">
           <div class="tip"><strong>💡 /ask</strong><span>Chat with RAG over the workspace</span></div>
           <div class="tip"><strong>📝 /summarize</strong><span>Summarize the active file / selection</span></div>
@@ -1338,7 +1369,6 @@ export class ChatPanelProvider {
         <span class="hint">Citations: <strong id="citations-status">on</strong></span>
         <span class="hint" id="editor-ctx-hint"></span>
         <span class="hint" id="agent-status-hint"></span>
-        <span class="hint" id="multi-turn-hint"></span>
       </div>
     </footer>
   </div>
