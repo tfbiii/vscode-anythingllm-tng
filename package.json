@@ -1,10 +1,10 @@
 {
-  "name": "anythingllm-assistant",
-  "displayName": "AnythingLLM Assistant",
+  "name": "anythingllm-tng",
+  "displayName": "AnythingLLM TNG by NBS",
   "description": "AI Chat & AI Agent extension for VS Code powered by AnythingLLM. Chat with your documents, upload files, and leverage RAG directly from the editor.",
-  "version": "1.1.3",
+  "version": "1.2.0",
   "license": "MIT",
-  "publisher": "riphputra",
+  "publisher": "nbs-computers",
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -24,7 +24,7 @@
   "icon": "media/icon.png",
   "repository": {
     "type": "git",
-    "url": "https://github.com/riphputra/vscode-anythingllm-chat"
+    "url": "https://github.com/tfbiii/vscode-anythingllm-tng"
   },
   "activationEvents": [
     "onStartupFinished"
@@ -114,110 +114,110 @@
     "commands": [
       {
         "command": "anythingllm.setApiKey",
-        "title": "AnythingLLM: Set API Key",
+        "title": "Set API Key",
         "category": "AnythingLLM"
       },
       {
         "command": "anythingllm.setBaseUrl",
-        "title": "AnythingLLM: Set Base URL",
+        "title": "Set Base URL",
         "category": "AnythingLLM"
       },
       {
         "command": "anythingllm.selectWorkspace",
-        "title": "AnythingLLM: Select Workspace",
+        "title": "Select Workspace",
         "category": "AnythingLLM"
       },
       {
         "command": "anythingllm.refreshWorkspaces",
-        "title": "AnythingLLM: Refresh Workspaces",
+        "title": "Refresh Workspaces",
         "category": "AnythingLLM",
         "icon": "$(refresh)"
       },
       {
         "command": "anythingllm.uploadActiveFile",
-        "title": "AnythingLLM: Upload Active File to Workspace",
+        "title": "Upload Active File to Workspace",
         "category": "AnythingLLM",
         "icon": "$(cloud-upload)"
       },
       {
         "command": "anythingllm.newThread",
-        "title": "AnythingLLM: New Thread",
+        "title": "New Thread",
         "category": "AnythingLLM",
         "icon": "$(add)"
       },
       {
         "command": "anythingllm.openSettings",
-        "title": "AnythingLLM: Open Settings",
+        "title": "Open Settings",
         "category": "AnythingLLM",
         "icon": "$(settings-gear)"
       },
       {
         "command": "anythingllm.showOutput",
-        "title": "AnythingLLM: Show Output Log",
+        "title": "Show Output Log",
         "category": "AnythingLLM"
       },
       {
         "command": "anythingllm.openChatPanel",
-        "title": "AnythingLLM: Open Chat Panel",
+        "title": "Open Chat Panel",
         "category": "AnythingLLM",
         "icon": "$(comment-discussion)"
       },
       {
         "command": "anythingllm.clearChat",
-        "title": "AnythingLLM: Clear Chat",
+        "title": "Clear Chat",
         "category": "AnythingLLM",
         "icon": "$(clear-all)"
       },
       {
         "command": "anythingllm.runAgent",
-        "title": "AnythingLLM: Run Agent (Tier 3)",
+        "title": "Run Agent (Tier 3)",
         "category": "AnythingLLM",
         "icon": "$(robot)"
       },
       {
         "command": "anythingllm.toggleAgentMode",
-        "title": "AnythingLLM: Toggle Agent Mode",
+        "title": "Toggle Agent Mode",
         "category": "AnythingLLM",
         "icon": "$(robot)"
       },
       {
         "command": "anythingllm.exportChat",
-        "title": "AnythingLLM: Export Chat",
+        "title": "Export Chat",
         "category": "AnythingLLM",
         "icon": "$(export)"
       },
       {
         "command": "anythingllm.showHistory",
-        "title": "AnythingLLM: Show Chat History",
+        "title": "Show Chat History",
         "category": "AnythingLLM",
         "icon": "$(history)"
       },
       {
         "command": "anythingllm.workspaceDocuments",
-        "title": "AnythingLLM: Manage Workspace Documents",
+        "title": "Manage Workspace Documents",
         "category": "AnythingLLM",
         "icon": "$(folder-opened)"
       },
       {
         "command": "anythingllm.showAgentRuns",
-        "title": "AnythingLLM: Show Agent Run History",
+        "title": "Show Agent Run History",
         "category": "AnythingLLM",
         "icon": "$(output)"
       },
       {
         "command": "anythingllm.resetPermissions",
-        "title": "AnythingLLM: Reset Agent Tool Permissions",
+        "title": "Reset Agent Tool Permissions",
         "category": "AnythingLLM"
       },
       {
         "command": "anythingllm.openDonate",
-        "title": "AnythingLLM: Support / Donate",
+        "title": "Support / Donate",
         "category": "AnythingLLM",
         "icon": "$(heart)"
       },
       {
         "command": "anythingllm.embedDocument",
-        "title": "AnythingLLM: Embed Existing Document into Workspace",
+        "title": "Embed Existing Document into Workspace",
         "category": "AnythingLLM",
         "icon": "$(link)"
       }

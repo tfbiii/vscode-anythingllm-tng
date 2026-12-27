@@ -105,6 +105,19 @@ function createPanelHarness(client: AnythingLLMClient, historyStore = createHist
   return panel;
 }
 
+suite('Command Palette contributions', () => {
+  test('AnythingLLM command titles do not repeat their category', async () => {
+    const manifest = JSON.parse(await fs.readFile(path.join(__dirname, '..', '..', 'package.json'), 'utf8')) as {
+      contributes: { commands: Array<{ command: string; category?: string; title: string }> };
+    };
+    const commands = manifest.contributes.commands.filter((command) => command.category === 'AnythingLLM');
+    assert.ok(commands.length > 0);
+    for (const command of commands) {
+      assert.ok(!command.title.startsWith('AnythingLLM: '), `${command.command} repeats its category`);
+    }
+  });
+});
+
 suite('Agent ReAct parsing and observations', () => {
   let sysAuditWorkspacePath = '';
   let workspaceFoldersDescriptor: PropertyDescriptor | undefined;

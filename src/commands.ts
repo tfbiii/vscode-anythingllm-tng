@@ -322,7 +322,7 @@ export function registerCommands(
     vscode.commands.registerCommand('anythingllm.openSettings', () => {
       vscode.commands.executeCommand(
         'workbench.action.openSettings',
-        '@ext:riphputra.anythingllm-vscode'
+        '@ext:nbs-computers.anythingllm-tng'
       );
     })
   );

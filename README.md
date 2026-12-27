@@ -1,6 +1,6 @@
-# AnythingLLM for VS Code
+# AnythingLLM TNG by NBS
 
-A production-ready Visual Studio Code extension for AI Chat & AI Agent, tightly integrated with your own [AnythingLLM](https://github.com/Mintplex-Labs/anything-llm) instance. Run RAG (Retrieval-Augmented Generation) over your private documents, upload files straight from the editor, and chat with AnythingLLM workspaces — all without leaving VS Code.
+AnythingLLM TNG by NBS is a standalone Visual Studio Code extension for AI Chat & AI Agent, tightly integrated with your own [AnythingLLM](https://github.com/Mintplex-Labs/anything-llm) instance. Run RAG (Retrieval-Augmented Generation) over your private documents, upload files straight from the editor, and chat with AnythingLLM workspaces — all without leaving VS Code.
 
 ## ✨ Features
 

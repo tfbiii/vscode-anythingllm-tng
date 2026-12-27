@@ -1,0 +1,27 @@
+# Project guidance
+
+## Layout and commands
+
+- `src/` contains the extension's TypeScript code.
+- `media/chat-ui.js` contains the chat webview UI.
+- `src/test/agent.test.ts` contains the extension's tests.
+- Run `npm run check-types`, `npm run compile`, and `npm test` to validate changes.
+- Run `npm run vscode:prepublish` for the production build.
+- Package with `npx @vscode/vsce package --no-dependencies -o .\anythingllm-tng.vsix`.
+
+## AnythingLLM Developer API v1
+
+The following paths are relative to the configured API base URL:
+
+- List threads with `GET /v1/workspace/{slug}` and read `workspace[0].threads` or `workspace.threads`. Never use `/v1/workspace/{slug}/threads`.
+- Stream chat with `POST /v1/workspace/{slug}/thread/{threadSlug}/stream-chat`, or `POST /v1/workspace/{slug}/stream-chat` for the `default` thread.
+- Reset LLM context with `POST .../chat` and `{ "message": "", "mode": "chat", "reset": true }`; there is no `DELETE .../chats` endpoint.
+- AnythingLLM v1 ignores client-sent `history` on `/stream-chat`. Server-side memory is controlled by workspace `openAiHistory`, updated with `POST /v1/workspace/{slug}/update`.
+- `GET /v1/openai/models` lists AnythingLLM workspaces, not underlying LLMs.
+
+## Conventions
+
+- Keep the UI English-only and use explicit `en-US` formatting.
+- Use native VS Code dialogs, not webview `prompt()` or `confirm()`.
+- Preserve strict Windows/POSIX workspace path containment in `src/agentTools.ts`.
+- Keep existing `anythingllm.*` command IDs and configuration keys unchanged.

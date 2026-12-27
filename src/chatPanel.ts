@@ -385,7 +385,7 @@ export class ChatPanelProvider {
           await this.handleImageUpload(msg.payload);
           break;
         case 'openWalkthrough':
-          vscode.commands.executeCommand('workbench.action.openWalkthrough', 'riphputra.anythingllm-vscode#anythingllm.welcome');
+          vscode.commands.executeCommand('workbench.action.openWalkthrough', 'nbs-computers.anythingllm-tng#anythingllm.welcome');
           break;
         case 'openDonate':
           vscode.commands.executeCommand('anythingllm.openDonate');

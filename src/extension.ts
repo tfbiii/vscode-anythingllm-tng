@@ -259,7 +259,7 @@ export function activate(context: vscode.ExtensionContext): void {
           } else if (a === 'Take Tour') {
             vscode.commands.executeCommand(
               'workbench.action.openWalkthrough',
-              'riphputra.anythingllm-vscode#anythingllm.welcome'
+              'nbs-computers.anythingllm-tng#anythingllm.welcome'
             );
           }
         });
