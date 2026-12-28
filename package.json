@@ -2,9 +2,17 @@
   "name": "anythingllm-tng",
   "displayName": "AnythingLLM TNG by NBS",
   "description": "AI Chat & AI Agent extension for VS Code powered by AnythingLLM. Chat with your documents, upload files, and leverage RAG directly from the editor.",
-  "version": "1.2.0",
+  "version": "0.1.0",
   "license": "MIT",
   "publisher": "nbs-computers",
+  "author": {
+    "name": "NBS Computers",
+    "url": "https://github.com/tfbiii"
+  },
+  "homepage": "https://github.com/tfbiii/vscode-anythingllm-tng#readme",
+  "bugs": {
+    "url": "https://github.com/tfbiii/vscode-anythingllm-tng/issues"
+  },
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -105,7 +113,7 @@
         {
           "id": "anythingllm-tng-sidebar",
           "title": "AnythingLLM TNG",
-          "icon": "media/icon.png"
+          "icon": "media/activity-bar-icon.svg"
         }
       ]
     },
@@ -232,12 +240,6 @@
         "category": "AnythingLLM TNG"
       },
       {
-        "command": "anythingllmTng.openDonate",
-        "title": "Support / Donate",
-        "category": "AnythingLLM TNG",
-        "icon": "$(heart)"
-      },
-      {
         "command": "anythingllmTng.embedDocument",
         "title": "Embed Existing Document into Workspace",
         "category": "AnythingLLM TNG",
@@ -272,11 +274,6 @@
           "command": "anythingllmTng.openSettings",
           "when": "view == anythingllmTng.workspaces",
           "group": "navigation@3"
-        },
-        {
-          "command": "anythingllmTng.openDonate",
-          "when": "view == anythingllmTng.workspaces",
-          "group": "navigation@4"
         },
         {
           "command": "anythingllmTng.newThread",

@@ -210,13 +210,56 @@ async function createWebviewHarness() {
 }
 
 suite('Command Palette contributions', () => {
+  test('standalone metadata and settings About section do not retain upstream donation branding', async () => {
+    const root = path.join(__dirname, '..', '..');
+    const files = [
+      'package.json',
+      'README.md',
+      path.join('src', 'chatPanel.ts'),
+      path.join('media', 'chat-ui.js'),
+    ];
+    const removedBranding = new RegExp([
+      ['saw', 'eria'].join(''),
+      ['pay', 'pal'].join(''),
+      ['v0', '.3', '.5'].join(''),
+    ].join('|'), 'i');
+    for (const file of files) {
+      const content = await fs.readFile(path.join(root, file), 'utf8');
+      assert.doesNotMatch(content, removedBranding, `${file} contains removed branding`);
+    }
+
+    const manifest = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')) as {
+      icon: string;
+      author: { name: string; url: string };
+      homepage: string;
+      bugs: { url: string };
+      repository: { url: string };
+    };
+    assert.strictEqual(manifest.author.name, 'NBS Computers');
+    assert.strictEqual(manifest.author.url, 'https://github.com/tfbiii');
+    assert.strictEqual(manifest.homepage, 'https://github.com/tfbiii/vscode-anythingllm-tng#readme');
+    assert.strictEqual(manifest.bugs.url, 'https://github.com/tfbiii/vscode-anythingllm-tng/issues');
+    assert.strictEqual(manifest.repository.url, 'https://github.com/tfbiii/vscode-anythingllm-tng');
+
+    const chatPanel = await fs.readFile(path.join(root, 'src', 'chatPanel.ts'), 'utf8');
+    const webview = await fs.readFile(path.join(root, 'media', 'chat-ui.js'), 'utf8');
+    const readme = await fs.readFile(path.join(root, 'README.md'), 'utf8');
+    assert.match(chatPanel, /vscode\.extensions\.getExtension\('nbs-computers\.anythingllm-tng'\)\?\.packageJSON\.version/);
+    assert.match(webview, /AnythingLLM TNG Settings/);
+    assert.match(webview, /AnythingLLM TNG by NBS/);
+    assert.match(webview, /THIRD_PARTY_NOTICES\.md/);
+    assert.match(webview, /github\.com\/tfbiii\/vscode-anythingllm-tng/);
+    assert.match(readme, /\[x\] Workspace-aware chat threads in the panel UI/);
+  });
+
   test('TNG contributions use isolated IDs and nonduplicated command titles', async () => {
     const manifest = JSON.parse(await fs.readFile(path.join(__dirname, '..', '..', 'package.json'), 'utf8')) as {
+      icon: string;
       contributes: {
         commands: Array<{ command: string; category?: string; title: string }>;
         keybindings: Array<{ command: string; key: string; mac: string }>;
         configuration: { properties: Record<string, unknown> };
-        viewsContainers: { activitybar: Array<{ id: string; title: string }> };
+        viewsContainers: { activitybar: Array<{ id: string; title: string; icon: string }> };
         views: Record<string, Array<{ id: string }>>;
       };
     };
@@ -229,9 +272,10 @@ suite('Command Palette contributions', () => {
       assert.ok(!command.title.startsWith('AnythingLLM TNG: '), `${command.command} repeats its category`);
     }
     assert.ok(Object.keys(contributions.configuration.properties).every((key) => key.startsWith('anythingllmTng.')));
-    assert.deepStrictEqual(contributions.viewsContainers.activitybar.map(({ id, title }) => ({ id, title })), [
-      { id: 'anythingllm-tng-sidebar', title: 'AnythingLLM TNG' },
+    assert.deepStrictEqual(contributions.viewsContainers.activitybar.map(({ id, title, icon }) => ({ id, title, icon })), [
+      { id: 'anythingllm-tng-sidebar', title: 'AnythingLLM TNG', icon: 'media/activity-bar-icon.svg' },
     ]);
+    assert.strictEqual(manifest.icon, 'media/icon.png');
     assert.ok(contributions.views['anythingllm-tng-sidebar'].every(({ id }) => id.startsWith('anythingllmTng.')));
     const allContributions = JSON.stringify(contributions);
     assert.doesNotMatch(allContributions, /anythingllm\./);

@@ -24,13 +24,14 @@ When the underlying model emits a reasoning trace (e.g. `<think>...</think>` tag
 - The reasoning stream is captured live, so you can expand mid-response and watch it grow
 
 ### ⚙️ Comprehensive Settings Modal
-Click the ⚙️ button in the panel header to open settings with **6 tabs**:
+Click the ⚙️ button in the panel header to open settings with **7 tabs**:
 - **General** — default workspace, chat mode (chat/query), show citations, agent mode
 - **API** — base URL, API key (SecretStorage), test connection, timeout, retries
 - **Theme** — auto / dark / light + accent color (blue / purple / green / orange / pink) with live preview
 - **Agent & MCP** — planner strategy, max iterations, workspace chat history, tool permissions, agent run history, MCP server management
-- **Usage** — token & cost stats, budget warning, reset
+- **Tokens** — token & cost stats, budget warning, reset
 - **Advanced** — telemetry toggle, `<think>` collapse, status bar, danger zone (clear API key)
+- **About** — extension version, license attribution, and project links
 
 ### 🤖 Tier 3 — Agentic Mode
 An autonomous AI Agent for complex goals. Instead of chatting directly, the agent will:
@@ -42,7 +43,7 @@ An autonomous AI Agent for complex goals. Instead of chatting directly, the agen
 - `react` — ReAct loop, the most flexible (default)
 - `heuristic` — fast pattern-match intent detection
 - `llm` — ask the LLM to produce a JSON plan
-- `native` — use the model's native function-calling API
+- `native` — send tool definitions with stream-chat and process returned tool calls
 
 **Built-in tools (13)**:
 | Tool | Description |
@@ -63,7 +64,7 @@ An autonomous AI Agent for complex goals. Instead of chatting directly, the agen
 
 **Tool permission gate**: destructive tools (`file_write`, `terminal_exec`) require explicit user confirmation. Users can **Allow once**, **Always allow this session**, or **Deny**. Run `AnythingLLM TNG: Reset Agent Tool Permissions` to clear approvals.
 
-**Closes #8:** When VS Code is unfocused, permission requests and agent completion, stopping, or failure generate VS Code notifications. Permission prompts still appear regardless of focus.
+When VS Code is unfocused, permission requests and agent completion, stopping, or failure generate VS Code notifications. Permission prompts still appear regardless of focus.
 
 Workspace file tools accept relative paths or absolute paths inside the first workspace folder, including case-insensitive Windows paths. Paths outside that folder and paths traversing symbolic links are rejected.
 
@@ -90,12 +91,12 @@ The **Continue** follow-up retains the originating agent mode; ask follow-ups re
 - "Based on the code in the editor, find related docs and explain how to use them"
 
 ### 🧠 VS Code Language Model Tools
-Closes #6: the deprecated `@anythingllm` participant is replaced by native tools available to VS Code Chat agents on VS Code 1.95 or newer:
+Native tools are available to VS Code Chat agents on VS Code 1.95 or newer:
 
-- `#anythingllmTngListWorkspaces` — list workspaces and their slugs.
-- `#anythingllmTngVectorSearch` — search a workspace's embedded documents.
-- `#anythingllmTngQueryWorkspace` — send a message to a workspace or a specific thread; the server may save it in chat history.
-- `#anythingllmTngUploadDocument` — upload explicitly supplied text to document storage. Uploading does not embed it into a workspace.
+- `anythingllm_tng_list_workspaces` (`#anythingllmTngListWorkspaces`) — list workspaces and their slugs.
+- `anythingllm_tng_vector_search` (`#anythingllmTngVectorSearch`) — search a workspace's embedded documents.
+- `anythingllm_tng_query_workspace` (`#anythingllmTngQueryWorkspace`) — send a message to a workspace or a specific thread; the server may save it in chat history.
+- `anythingllm_tng_upload_document` (`#anythingllmTngUploadDocument`) — upload explicitly supplied text to document storage. Uploading does not embed it into a workspace.
 
 Enable the tools in VS Code Chat's tool picker or reference them with `#`. Search, chat, and upload provide confirmation details before sending content to the configured server. The TNG Chat Panel and its slash commands remain available independently.
 
@@ -104,7 +105,7 @@ Enable the tools in VS Code Chat's tool picker or reference them with `#`. Searc
 - **Threads** — view conversation threads in the active workspace
 
 ### 🧵 Thread Synchronization
-- **Closes #7:** Select threads in the panel header or the sidebar; the Extension Host keeps both views synchronized. New Thread and refresh update the selector. Finish or stop an active response before switching conversations.
+- Select threads in the panel header or the sidebar; the Extension Host keeps both views synchronized. New Thread and refresh update the selector. Finish or stop an active response before switching conversations.
 - Creating or selecting a thread activates it for both `/ask` chat and `/agent` runs. Non-default threads use AnythingLLM's thread-specific `POST /v1/workspace/{workspaceSlug}/thread/{threadSlug}/stream-chat` route; the slug is part of the URL rather than an ignored workspace-level request field.
 - Chat history and drafts are scoped independently by workspace and thread.
 - To optionally import a thread's server chat history, enable `anythingllmTng.hydrateThreadHistory` in VS Code settings (off by default). On selection, the extension reads `GET /v1/workspace/{slug}/thread/{threadSlug}/chats` only when that custom thread has no local session; empty or failed reads leave local history unchanged. Existing sessions, including cleared sessions and pins, are never overwritten or resurrected.
@@ -122,30 +123,13 @@ Enable the tools in VS Code Chat's tool picker or reference them with `#`. Searc
 - Upload the active file to AnythingLLM via the editor context menu (Right-click → AnythingLLM)
 - Auto-embed documents into the active workspace after upload
 
-### 🌟 v1.1.3 Feature Set (18 additions)
-**Agentic (P1)**
-1. LLM-based JSON planner
-2. ReAct (Reason → Act → Observe) loop executor
-3. 11+ new agent tools (`file_read`, `file_write`, `grep_search`, `find_references`, `terminal_exec`, `web_fetch`, `run_diagnostics`, `git_status`, `git_diff`, `open_file`, `list_directory`, `mcp_call`)
-4. Tool permission / confirmation gate
-5. Native function-calling API integration
-
-**UX (P2)**
-6. Chat history persistence (per-workspace and thread, via `globalStorageUri`)
-7. Workspace-controlled server-side chat history (`openAiHistory`)
-8. Code block enhancement — syntax highlighting + copy + insert + apply diff
-9. Workspace document management UI (list / delete / re-embed)
-10. Slash command autocomplete popup
-
-**Nice-to-have (P3)**
-11. MCP (Model Context Protocol) client — auto-start, tool invocation
-12. Export chat to Markdown or JSON
-13. Pin / bookmark messages (persists across Clear)
-14. Status bar item (active workspace, agent mode, today's token count)
-15. Welcome walkthrough
-16. Image attachment (drag & drop or paste for multimodal models)
-17. Token / cost tracking with daily budget warning
-18. Agent run history persisted to disk (audit trail)
+### 🧰 Additional Capabilities
+- Manage workspace documents and retry embedding uploaded documents.
+- Use slash-command autocomplete, copy or insert code blocks, and apply code as a diff.
+- Auto-start configured MCP servers and invoke their tools from agent runs.
+- Export chat to Markdown or JSON, and pin messages so they survive Clear Chat.
+- See the active workspace, agent mode, and token count in the status bar; track estimated cost against a daily budget.
+- Use the welcome walkthrough and attach images by drag-and-drop or paste for multimodal models.
 
 ### 🔒 Production-Ready
 - ✅ **Streaming responses** via SSE (Server-Sent Events)
@@ -158,16 +142,6 @@ Enable the tools in VS Code Chat's tool picker or reference them with `#`. Searc
 - ✅ **Citations** for source traceability
 - ✅ **Follow-up suggestions** for smoother UX
 - ✅ **Theme customization** (auto / dark / light + 5 accent colors)
-
-### 💜 Support / Donate (non-intrusive)
-This extension is free and open source. If it saves you time, consider supporting it. Donations are **voluntary** — every feature works without paying a cent.
-
-Donate buttons are placed in **3 non-intrusive locations**:
-1. **Chat Panel header** — small 💜 heart icon next to the ⚙️ Settings button
-2. **Settings modal → About tab** — Saweria & PayPal buttons
-3. **Sidebar Workspaces view** — a 💜 "Support this project" row at the bottom, plus a heart icon in the view title bar
-
-All three trigger the same `AnythingLLM TNG: Support / Donate` command, which opens a QuickPick to choose between Saweria (IDR) and PayPal (USD).
 
 ## 📦 Prerequisites
 
@@ -232,6 +206,7 @@ Access via `File → Preferences → Settings` → search "AnythingLLM":
 |---|---|---|
 | `anythingllmTng.baseUrl` | `http://localhost:3001/api` | Base URL of your AnythingLLM API instance (no trailing slash) |
 | `anythingllmTng.defaultWorkspace` | `""` | Default workspace slug used when the user hasn't picked one |
+| `anythingllmTng.hydrateThreadHistory` | `false` | Import server history when selecting a custom thread without a local session |
 | `anythingllmTng.chatMode` | `chat` | `chat` (LLM + RAG) or `query` (retrieval only, no LLM) |
 | `anythingllmTng.requestTimeoutMs` | `120000` | Request timeout in milliseconds |
 | `anythingllmTng.maxRetries` | `3` | Max retries for 5xx / network errors |
@@ -240,7 +215,7 @@ Access via `File → Preferences → Settings` → search "AnythingLLM":
 | `anythingllmTng.agentMode` | `false` | Enable Tier 3 Agent mode by default |
 | `anythingllmTng.uiTheme` | `auto` | Chat Panel theme: `auto` (follow VS Code), `dark`, or `light` |
 | `anythingllmTng.uiAccent` | `blue` | Accent color for buttons, badges, citations, agent plan: `blue` / `purple` / `green` / `orange` / `pink` |
-| `anythingllmTng.agentPlanner` | `react` | Planner strategy: `react` / `heuristic` / `llm` / `native` |
+| `anythingllmTng.agentPlanner` | `react` | Planner strategy: `react` / `heuristic` / `llm` / `native` (streamed tool calls) |
 | `anythingllmTng.agentMaxIterations` | `5` | Max ReAct iterations before the agent must synthesize a final answer (1–20) |
 | `anythingllmTng.multiTurnContext` | `true` | Deprecated; no effect. Use Workspace Chat History in the Chat Panel settings |
 | `anythingllmTng.thinkBlocksCollapsed` | `true` | Auto-collapse AI reasoning (`<think>` / chain-of-thought). Click to expand |
@@ -284,20 +259,27 @@ vscode-anythingllm-tng/
 
 ## 🔌 AnythingLLM API Endpoints Used
 
+Paths are relative to the configured API base URL.
+
 | Endpoint | Method | Purpose |
 |---|---|---|
 | `/v1/auth` | GET | Verify API key |
 | `/v1/workspaces` | GET | List workspaces |
-| `/v1/workspace/{slug}` | GET | Workspace details and threads |
+| `/v1/workspace/{slug}` | GET | Workspace details, threads, `openAiHistory`, and workspace documents |
+| `/v1/workspace/{slug}/update` | POST | Update workspace `openAiHistory` (requires workspace scope) |
 | `/v1/workspace/{slug}/stream-chat` | POST | Stream chat (SSE) |
 | `/v1/workspace/{slug}/thread/{threadSlug}/stream-chat` | POST | Stream chat for a specific thread (SSE) |
 | `/v1/workspace/{slug}/vector-search` | POST | Vector search |
-| `/v1/workspace/{slug}/update-embeddings` | POST | Embed documents into a workspace |
+| `/v1/workspace/{slug}/update-embeddings` | POST | Add or remove documents from workspace embeddings |
 | `/v1/workspace/{slug}/thread/new` | POST | Create a new thread |
 | `/v1/workspace/{slug}/chat` | POST | Query the default thread or reset its LLM context |
 | `/v1/workspace/{slug}/thread/{threadSlug}/chat` | POST | Query a custom thread or reset its LLM context |
-| `/v1/workspace/{slug}/chats` | GET | Read default-thread chat history |
-| `/v1/document/upload` | POST | Upload a document |
+| `/v1/workspace/{slug}/chats` | GET | Fall back to workspace chat history when thread details are absent or empty |
+| `/v1/workspace/{slug}/thread/{threadSlug}/chats` | GET | Optionally hydrate a custom thread's local history |
+| `/v1/documents` | GET | List system documents for the embed-document command |
+| `/v1/document/upload` | POST | Upload files, images, or tool-supplied text |
+
+The client also defines helpers for `POST /v1/workspace/{slug}/function-call` and `DELETE /v1/document/{docName}`, but current extension flows do not call them. The native planner instead sends tools to `/stream-chat`; removing a document in the panel updates workspace embeddings without deleting the system document. The workspace-document helper reads `/v1/workspace/{slug}`, not `/v1/workspace/{slug}/documents`.
 
 ## 🛠️ Development
 
@@ -380,34 +362,16 @@ Ideas for future releases:
 - [ ] Self-correction loop driven by VS Code diagnostics
 - [ ] Inline diff preview before applying agent-proposed edits
 - [ ] Multi-model routing (pick a model per task type)
-- [ ] Workspace-aware chat threads in the panel UI
+- [x] Workspace-aware chat threads in the panel UI
 
 ## 📄 License
 
-MIT
+MIT. See [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for third-party attribution and license notices.
 
 ## 🔗 Links
 
-- [AnythingLLM Assistant](https://github.com/riphputra/vscode-anythingllm-chat)
-- [AnythingLLM](https://github.com/Mintplex-Labs/anything-llm)
-- [VS Code Language Model Tool API](https://code.visualstudio.com/api/extension-guides/ai/tools)
-- [AnythingLLM API Docs](https://docs.anythingllm.com/)
-- [Model Context Protocol](https://modelcontextprotocol.io/)
-
-<div align="center">
-
-## ☕ Support Development
-
-This project is open source and free. If you find it useful, buy me a coffee to keep me motivated to keep coding! 😄
-
-<a href="https://saweria.co/r6zerodev">
-  <img src="https://img.shields.io/badge/Saweria-Donasi_🇮🇩-FF8000?style=for-the-badge" height="40">
-</a>
-&nbsp;
-<a href="https://paypal.me/r6zerodev">
-  <img src="https://img.shields.io/badge/PayPal-Donate-00457C?style=for-the-badge&logo=paypal" height="40">
-</a>
-
-**⭐ Don't forget to star the repository if you like this project!**
-
-</div>
+- AnythingLLM TNG by NBS: <https://github.com/tfbiii/vscode-anythingllm-tng>
+- AnythingLLM: <https://github.com/Mintplex-Labs/anything-llm>
+- VS Code Language Model Tool API: <https://code.visualstudio.com/api/extension-guides/ai/tools>
+- AnythingLLM API Docs: <https://docs.anythingllm.com/>
+- Model Context Protocol: <https://modelcontextprotocol.io/>

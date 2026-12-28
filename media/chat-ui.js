@@ -43,6 +43,7 @@
       accent: 'blue',
     },
     settings: null,
+    extensionVersion: '',
     workspaceHistoryRequestId: 0,
   };
 
@@ -721,6 +722,7 @@
 
       case 'settings':
         state.settings = msg.payload;
+        state.extensionVersion = msg.payload.extensionVersion || '';
         state.config.theme = msg.payload.theme || 'auto';
         state.config.accent = msg.payload.accent || 'blue';
         state.config.chatMode = msg.payload.chatMode || 'chat';
@@ -734,6 +736,7 @@
         }
         // If settings modal open, refresh it
         if (!els.settingsModal.classList.contains('hidden')) {
+          populateAbout();
           populateSettingsForm(msg.payload);
         }
         break;
@@ -1040,7 +1043,7 @@
     els.settingsModal.innerHTML = `
       <div class="modal">
         <div class="modal-header">
-          <div class="modal-title">⚙️ AnythingLLM Settings</div>
+          <div class="modal-title">⚙️ AnythingLLM TNG Settings</div>
           <button class="modal-close" id="modal-close" title="Close">✕</button>
         </div>
         <div class="modal-tabs">
@@ -1407,39 +1410,22 @@
       <div class="setting-row about-hero">
         <div class="about-logo">⚡</div>
         <div>
-          <div class="about-title">AnythingLLM for VS Code</div>
-          <div class="about-version">v0.3.5 · MIT License</div>
+          <div class="about-title">AnythingLLM TNG by NBS</div>
+          <div class="about-version">v${escapeHtml(state.extensionVersion || state.settings?.extensionVersion || '')}</div>
           <div class="about-tagline">AI Chat & AI Agent extension for VS Code, powered by your own AnythingLLM instance.</div>
-        </div>
-      </div>
-
-      <div class="setting-row">
-        <label class="setting-label">💜 Support this project</label>
-        <span class="setting-desc">
-          This extension is free and open source. If it saves you time, consider buying me a coffee.
-          Donations are <strong>voluntary</strong> — every feature works without paying a cent.
-        </span>
-        <div class="setting-control donate-buttons">
-          <button class="btn-donate btn-saweria" id="btn-donate-saweria">
-            <span class="donate-icon">🟠</span>
-            <span class="donate-label">Saweria</span>
-            <span class="donate-sub">IDR</span>
-          </button>
-          <button class="btn-donate btn-paypal" id="btn-donate-paypal">
-            <span class="donate-icon">🔵</span>
-            <span class="donate-label">PayPal</span>
-            <span class="donate-sub">USD</span>
-          </button>
         </div>
       </div>
 
       <div class="setting-row">
         <label class="setting-label">Useful links</label>
         <div class="setting-control" style="display:grid; gap:6px; font-size:12px;">
-          <a href="https://github.com/riphputra/vscode-anythingllm-chat" target="_blank" rel="noopener">📦 Source code &amp; issues</a>
+          <a href="https://github.com/tfbiii/vscode-anythingllm-tng" target="_blank" rel="noopener">📦 Source code &amp; issues</a>
           <a href="https://docs.anythingllm.com/" target="_blank" rel="noopener">📚 AnythingLLM docs</a>
           <a href="https://github.com/Mintplex-Labs/anything-llm" target="_blank" rel="noopener">🚀 AnythingLLM project</a>
         </div>
+      </div>
+      <div class="setting-row">
+        <span class="setting-desc">Licensed under MIT. Third-party attribution and license notices are in THIRD_PARTY_NOTICES.md.</span>
       </div>
     `;
   }
@@ -1706,19 +1692,6 @@
       vscode.postMessage({ type: 'clearApiKey' });
     });
 
-    // Donate buttons (About tab)
-    const btnSaweria = document.getElementById('btn-donate-saweria');
-    if (btnSaweria) {
-      btnSaweria.addEventListener('click', () => {
-        vscode.postMessage({ type: 'openDonate' });
-      });
-    }
-    const btnPaypal = document.getElementById('btn-donate-paypal');
-    if (btnPaypal) {
-      btnPaypal.addEventListener('click', () => {
-        vscode.postMessage({ type: 'openDonate' });
-      });
-    }
   }
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -2278,16 +2251,6 @@
   onId('btn-pin', 'click', () => {
     appendMessage('system', '📌 Pinned messages survive Clear Chat. Click the 📍 button on any message to pin / unpin.');
   });
-
-  // ──────────────────────────────────────────────────────────────────────────
-  // v0.3.0 — Donate (header button)
-  // ──────────────────────────────────────────────────────────────────────────
-  const btnDonate = document.getElementById('btn-donate');
-  if (btnDonate) {
-    btnDonate.addEventListener('click', () => {
-      vscode.postMessage({ type: 'openDonate' });
-    });
-  }
 
   // ──────────────────────────────────────────────────────────────────────────
   // v0.3.0 — Slash autocomplete input handler

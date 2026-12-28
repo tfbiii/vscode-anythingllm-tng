@@ -4,29 +4,6 @@ import { Logger } from './logger';
 import { StateManager } from './state';
 import type { AnythingLLMWorkspace } from './types';
 
-/**
- * Special tree item that triggers a command on click.
- * Used for non-workspace rows like "Support this project".
- */
-export class ActionTreeItem extends vscode.TreeItem {
-  constructor(
-    public readonly actionId: string,
-    label: string,
-    tooltip: string,
-    icon: string,
-    commandId?: string
-  ) {
-    super(label, vscode.TreeItemCollapsibleState.None);
-    this.id = `action-${actionId}`;
-    this.tooltip = tooltip;
-    this.contextValue = `action-${actionId}`;
-    this.iconPath = new vscode.ThemeIcon(icon);
-    if (commandId) {
-      this.command = { command: commandId, title: label, tooltip };
-    }
-  }
-}
-
 export class WorkspaceTreeItem extends vscode.TreeItem {
   constructor(public readonly workspace: AnythingLLMWorkspace) {
     super(workspace.name, vscode.TreeItemCollapsibleState.None);
@@ -44,11 +21,9 @@ export class WorkspaceTreeItem extends vscode.TreeItem {
 }
 
 export class WorkspaceTreeDataProvider
-  implements vscode.TreeDataProvider<WorkspaceTreeItem | ActionTreeItem>
+  implements vscode.TreeDataProvider<WorkspaceTreeItem>
 {
-  private _onDidChange = new vscode.EventEmitter<
-    WorkspaceTreeItem | ActionTreeItem | undefined
-  >();
+  private _onDidChange = new vscode.EventEmitter<WorkspaceTreeItem | undefined>();
   readonly onDidChangeTreeData = this._onDidChange.event;
 
   constructor(private client: AnythingLLMClient) {}
@@ -57,14 +32,14 @@ export class WorkspaceTreeDataProvider
     this._onDidChange.fire(undefined);
   }
 
-  getTreeItem(element: WorkspaceTreeItem | ActionTreeItem): vscode.TreeItem {
+  getTreeItem(element: WorkspaceTreeItem): vscode.TreeItem {
     return element;
   }
 
-  async getChildren(element?: WorkspaceTreeItem | ActionTreeItem): Promise<Array<WorkspaceTreeItem | ActionTreeItem>> {
+  async getChildren(element?: WorkspaceTreeItem): Promise<WorkspaceTreeItem[]> {
     if (element) return [];
 
-    const items: Array<WorkspaceTreeItem | ActionTreeItem> = [];
+    const items: WorkspaceTreeItem[] = [];
 
     // 1. Real workspaces
     try {
@@ -76,17 +51,6 @@ export class WorkspaceTreeDataProvider
     } catch (err) {
       Logger.error('Failed to load workspaces', err);
     }
-
-    // 2. Non-intrusive "Support this project" row at the bottom
-    items.push(
-      new ActionTreeItem(
-        'donate',
-        '💜 Support this project',
-        'Open the donate page (Saweria / PayPal). Donations are voluntary and never required.',
-        'heart',
-        'anythingllmTng.openDonate'
-      )
-    );
 
     return items;
   }

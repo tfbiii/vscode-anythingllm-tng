@@ -53,8 +53,7 @@ type InboundMessage =
   | { type: 'openAgentRunsFolder' }
   | { type: 'resetPermissions' }
   | { type: 'imageUpload'; payload: { fileName: string; base64: string; mediaType: string } }
-  | { type: 'openWalkthrough' }
-  | { type: 'openDonate' };
+  | { type: 'openWalkthrough' };
 
 interface ExtensionSettings {
   baseUrl: string;
@@ -76,6 +75,7 @@ interface ExtensionSettings {
   showStatusBar: boolean;
   autoStartMcp: boolean;
   thinkBlocksCollapsed: boolean;
+  extensionVersion: string;
 }
 
 interface OutboundMessage {
@@ -148,7 +148,11 @@ export class ChatPanelProvider {
       }
     );
 
-    this.panel.iconPath = new vscode.ThemeIcon('comment-discussion');
+    const panelIconUri = vscode.Uri.joinPath(this.context.extensionUri, 'media', 'icon.png');
+    this.panel.iconPath = {
+      light: panelIconUri,
+      dark: panelIconUri,
+    };
     this.panel.webview.html = this.getHtml(this.panel.webview);
 
     this.panel.webview.onDidReceiveMessage(
@@ -433,9 +437,6 @@ export class ChatPanelProvider {
           break;
         case 'openWalkthrough':
           vscode.commands.executeCommand('workbench.action.openWalkthrough', 'nbs-computers.anythingllm-tng#anythingllmTng.welcome');
-          break;
-        case 'openDonate':
-          vscode.commands.executeCommand('anythingllmTng.openDonate');
           break;
       }
     } catch (err) {
@@ -1302,6 +1303,7 @@ export class ChatPanelProvider {
       showStatusBar: section.get<boolean>('showStatusBar', true),
       autoStartMcp: section.get<boolean>('autoStartMcp', true),
       thinkBlocksCollapsed: section.get<boolean>('thinkBlocksCollapsed', true),
+      extensionVersion: vscode.extensions.getExtension('nbs-computers.anythingllm-tng')?.packageJSON.version ?? '',
     };
     this.send({ type: 'settings', payload: settings });
   }
@@ -1416,7 +1418,6 @@ export class ChatPanelProvider {
         <button id="btn-search" class="icon-btn" title="Vector Search" disabled>🔍</button>
         <button id="btn-image" class="icon-btn" title="Upload Image" disabled>🖼️</button>
         <button id="btn-clear" class="icon-btn" title="Clear Chat">🗑️</button>
-        <button id="btn-donate" class="icon-btn icon-btn-donate" title="Support this project 💜">💜</button>
         <button id="btn-settings" class="icon-btn" title="Settings">⚙️</button>
       </div>
     </header>

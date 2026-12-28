@@ -6,7 +6,6 @@ import { SecretStore } from './secretStore';
 import { StateManager } from './state';
 import type { WorkspaceTreeDataProvider, ThreadTreeDataProvider } from './treeViews';
 import { Telemetry } from './telemetry';
-import { DONATE_LINKS } from './donateConfig';
 import type { ChatPanelProvider } from './chatPanel';
 
 /**
@@ -343,48 +342,6 @@ export function registerCommands(
     })
   );
 
-  // ─── anythingllmTng.openDonate ──────────────────────────────────────────────
-  // Shows a QuickPick with the configured donate platforms (Saweria / PayPal),
-  // then opens the chosen URL externally. Non-intrusive: voluntary only.
-  //
-  // URLs are sourced from `src/donateConfig.ts` (compile-time constants),
-  // NOT from VS Code settings — the extension author edits that file directly
-  // to bake their own donate links into the distributed .vsix.
-  context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllmTng.openDonate', async () => {
-      if (DONATE_LINKS.length === 0) {
-        vscode.window.showInformationMessage(
-          'No donate URLs are configured. The extension author can add them in src/donateConfig.ts.'
-        );
-        return;
-      }
-
-      const picked = await vscode.window.showQuickPick(
-        DONATE_LINKS.map((entry) => ({
-          label: entry.label,
-          description: entry.description,
-          detail: entry.url,
-          url: entry.url,
-        })),
-        {
-          placeHolder: 'Choose a way to support AnythingLLM for VS Code',
-          title: '💜 Support this project',
-        }
-      );
-
-      if (!picked) return;
-
-      try {
-        await vscode.env.openExternal(vscode.Uri.parse(picked.url));
-        Logger.info(`Donate link opened: ${picked.url}`);
-      } catch (err) {
-        Logger.error('Failed to open donate URL', err);
-        vscode.window.showErrorMessage(
-          `Could not open the donate link: ${err instanceof Error ? err.message : String(err)}`
-        );
-      }
-    })
-  );
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

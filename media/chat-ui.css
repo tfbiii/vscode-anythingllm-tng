@@ -138,17 +138,7 @@ body.accent-pink    { --llm-accent: #db2777; }
   color: #fff;
 }
 
-/* Donate heart icon — subtle pink hover so it's noticed but not pushy */
-.icon-btn-donate {
-  font-size: 14px;
-  transition: transform 0.15s, background 0.15s;
-}
-.icon-btn-donate:hover {
-  background-color: rgba(219, 39, 119, 0.15);
-  transform: scale(1.12);
-}
-
-/* About tab — hero + donate card */
+/* About tab */
 .about-hero {
   display: flex;
   align-items: center;
@@ -176,50 +166,6 @@ body.accent-pink    { --llm-accent: #db2777; }
   color: var(--vscode-descriptionForeground, #aaa);
 }
 
-.donate-buttons {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 10px;
-}
-.btn-donate {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 10px 14px;
-  border-radius: 6px;
-  border: 1px solid var(--vscode-panel-border, rgba(128, 128, 128, 0.3));
-  background: var(--vscode-button-secondaryBackground, #3a3d41);
-  color: var(--vscode-button-secondaryForeground, var(--vscode-foreground, #fff));
-  cursor: pointer;
-  min-width: 140px;
-  transition: transform 0.15s, background 0.15s, border-color 0.15s;
-  font-family: inherit;
-}
-.btn-donate:hover {
-  transform: translateY(-1px);
-  border-color: var(--llm-accent, var(--vscode-button-background, #0e639c));
-}
-.btn-saweria:hover {
-  background: rgba(234, 88, 12, 0.18);
-  border-color: #ea580c;
-}
-.btn-paypal:hover {
-  background: rgba(37, 99, 235, 0.18);
-  border-color: #2563eb;
-}
-.donate-icon {
-  font-size: 16px;
-}
-.donate-label {
-  font-weight: 600;
-  font-size: 13px;
-}
-.donate-sub {
-  font-size: 10px;
-  color: var(--vscode-descriptionForeground, #888);
-}
 .about-tab {
   color: var(--vscode-descriptionForeground, #888);
 }
