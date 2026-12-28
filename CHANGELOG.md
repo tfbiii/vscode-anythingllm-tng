@@ -6,6 +6,8 @@ AnythingLLM TNG was forked from [riphputra/vscode-anythingllm-chat](https://gith
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-27
+
 ### Changed
 - **#18:** Restore neutral upstream fork attribution and the preserved MIT notice reference in the README.
 

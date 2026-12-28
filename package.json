@@ -2,7 +2,7 @@
   "name": "anythingllm-tng",
   "displayName": "AnythingLLM TNG by NBS",
   "description": "AI Chat & AI Agent extension for VS Code powered by AnythingLLM. Chat with your documents, upload files, and leverage RAG directly from the editor.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "publisher": "nbs-computers",
   "author": {
