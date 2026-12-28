@@ -6,6 +6,9 @@ AnythingLLM TNG was forked from [riphputra/vscode-anythingllm-chat](https://gith
 
 ## [Unreleased]
 
+### Planned
+- **#20:** For `0.1.3`, align the `LICENSE` MIT copyright/header with NBS Computers while preserving the upstream notice in `THIRD_PARTY_NOTICES.md`.
+
 ## [0.1.2] - 2026-12-27
 
 ### Changed

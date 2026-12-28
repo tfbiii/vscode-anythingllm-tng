@@ -1,5 +1,7 @@
 # Third-party notices
 
+NBS Computers MIT copyright/header alignment in `LICENSE` is scheduled for `0.1.3`; the upstream notice below will be preserved.
+
 AnythingLLM TNG by NBS includes code from [riphputra/vscode-anythingllm-chat](https://github.com/riphputra/vscode-anythingllm-chat), distributed under the MIT License:
 
 MIT License

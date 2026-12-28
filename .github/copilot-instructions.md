@@ -8,6 +8,13 @@
 - Run `npm run check-types`, `npm run compile`, and `npm test` to validate changes.
 - Run `npm run vscode:prepublish` for the production build.
 - Package with `npx @vscode/vsce package --no-dependencies -o .\anythingllm-tng.vsix`.
+- Follow `TESTING_PLAN.md` for the `0.1.2` smoke checklist and `0.1.3` stop/go gate.
+- While WOPR is busy, target a non-benchmarking AnythingLLM instance for live smoke tests.
+
+## Release and license
+
+- Treat the `v0.1.0`, `v0.1.1`, and `v0.1.2` tags and GitHub releases as immutable; do not move or modify them.
+- NBS Computers MIT copyright/header alignment in `LICENSE` is scoped to `0.1.3`; preserve the upstream MIT notice in `THIRD_PARTY_NOTICES.md`.
 
 ## AnythingLLM Developer API v1
 

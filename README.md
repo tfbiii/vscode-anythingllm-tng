@@ -368,6 +368,8 @@ Ideas for future releases:
 
 MIT. AnythingLLM TNG by NBS is a standalone fork of [riphputra/vscode-anythingllm-chat](https://github.com/riphputra/vscode-anythingllm-chat) at `v1.1.3`; see the upstream repository for pre-fork history and [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md) for the preserved MIT license notice.
 
+Explicit NBS Computers MIT copyright/header alignment in [LICENSE](./LICENSE) is scheduled for `0.1.3`; the upstream notice will remain preserved in [THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).
+
 ## 🔗 Links
 
 - AnythingLLM TNG by NBS: <https://github.com/tfbiii/vscode-anythingllm-tng>
