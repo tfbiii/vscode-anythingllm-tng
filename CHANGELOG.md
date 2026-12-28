@@ -6,6 +6,8 @@ AnythingLLM TNG was forked from [riphputra/vscode-anythingllm-chat](https://gith
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-27
+
 ### Changed
 - **Closes #16:** Reconcile README capabilities, settings, API routes, and project links with the TNG beta implementation.
 - **Closes #14:** Use the extension's custom icon for the Chat Panel tab.
