@@ -221,7 +221,9 @@ suite('Command Palette contributions', () => {
     const removedBranding = new RegExp([
       ['saw', 'eria'].join(''),
       ['pay', 'pal'].join(''),
-      ['v0', '.3', '.5'].join(''),
+      ['do', 'nasi'].join(''),
+      ['anythingllm', 'assistant'].join('-'),
+      ['v0', '3', '5'].join('\\.'),
     ].join('|'), 'i');
     for (const file of files) {
       const content = await fs.readFile(path.join(root, file), 'utf8');
@@ -249,6 +251,9 @@ suite('Command Palette contributions', () => {
     assert.match(webview, /AnythingLLM TNG by NBS/);
     assert.match(webview, /THIRD_PARTY_NOTICES\.md/);
     assert.match(webview, /github\.com\/tfbiii\/vscode-anythingllm-tng/);
+    assert.match(readme, /standalone fork of \[riphputra\/vscode-anythingllm-chat\]\(https:\/\/github\.com\/riphputra\/vscode-anythingllm-chat\) at `v1\.1\.3`/);
+    assert.match(readme, /pre-fork history/);
+    assert.match(readme, /\[THIRD_PARTY_NOTICES\.md\]\(\.\/THIRD_PARTY_NOTICES\.md\).*preserved MIT license notice/);
     assert.match(readme, /\[x\] Workspace-aware chat threads in the panel UI/);
   });
 
