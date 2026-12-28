@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Fixed
+- **Closes #10:** Isolate TNG commands, settings, views, language model tools, state, secrets, and output channel from upstream. Existing testers must re-enter their API key and configure customized `anythingllmTng.*` settings once; the old secret and settings are not read. Existing TNG-owned chat history is preserved. Default shortcuts now use `Ctrl+K Ctrl+Shift+A/G` (macOS: `Cmd+K Cmd+Shift+A/G`).
 - **Closes #8:** Route typed `/agent <goal>` to the agent, preserve the originating mode for follow-ups, strip ANSI/VT terminal output, and distinguish empty stdout from stderr output. Notify about pending tool permissions and agent outcomes only when VS Code is unfocused.
 - **Closes #7:** Add a thread selector synchronized with the sidebar and host state, with workspace/thread-scoped history and drafts. Optional server-history import is disabled by default and never overwrites an existing or cleared local session.
 - **Closes #6:** Replace the deprecated `@anythingllm` participant with native VS Code language model tools for listing workspaces, vector search, workspace/thread chat, and text upload. The TNG Chat Panel remains available; tools require VS Code 1.95 or newer.
@@ -24,7 +25,7 @@
 ### Added
 - ReAct loop guards detect repeated successful read-only calls and repeated successful `terminal_exec` commands, including PowerShell executable, wrapper-switch, and `-File` path variants. Successful `file_write` calls invalidate the command caches, and three consecutive blocked repeats stop with partial progress.
 - Silent `terminal_exec` results now include `STDOUT: (empty)` and, for failures, `STDERR: (empty)` markers.
-- The `anythingllm.agentMaxIterations` configuration ceiling is now 20.
+- The `anythingllmTng.agentMaxIterations` configuration ceiling is now 20.
 - Regression coverage verifies `/ask` sends a newly created thread slug and that new-thread notices remain in English.
 
 ## [1.1.3] - 2026-06-25

@@ -84,7 +84,7 @@ export class WorkspaceTreeDataProvider
         '💜 Support this project',
         'Open the donate page (Saweria / PayPal). Donations are voluntary and never required.',
         'heart',
-        'anythingllm.openDonate'
+        'anythingllmTng.openDonate'
       )
     );
 

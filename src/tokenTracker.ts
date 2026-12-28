@@ -39,7 +39,7 @@ export class TokenTracker {
 
   constructor() {
     this.budgetUsd = vscode.workspace
-      .getConfiguration('anythingllm')
+      .getConfiguration('anythingllmTng')
       .get<number>('costBudgetUsd', 1.0);
   }
 
@@ -82,11 +82,11 @@ export class TokenTracker {
       this.budgetWarningEmitted = true;
       this.onBudgetWarning.fire(stats.totalEstimatedCostUsd);
       vscode.window.showWarningMessage(
-        `AnythingLLM: Estimated daily cost of $${stats.totalEstimatedCostUsd.toFixed(4)} exceeds the budget of $${this.budgetUsd.toFixed(2)}.`,
+        `AnythingLLM TNG: Estimated daily cost of $${stats.totalEstimatedCostUsd.toFixed(4)} exceeds the budget of $${this.budgetUsd.toFixed(2)}.`,
         'Open Settings'
       ).then((a) => {
         if (a === 'Open Settings') {
-          vscode.commands.executeCommand('anythingllm.openSettings');
+          vscode.commands.executeCommand('anythingllmTng.openSettings');
         }
       });
     }

@@ -26,7 +26,7 @@ The following paths are relative to the configured API base URL:
 - Use native VS Code dialogs, not webview `prompt()` or `confirm()`.
 - Closes #8: direct `/agent <goal>` and agent follow-ups must retain agent routing and tags; strip ANSI/VT codes from terminal output and gate permission/outcome notifications on VS Code being unfocused.
 - Preserve strict Windows/POSIX workspace path containment in `src/agentTools.ts`.
-- Keep existing `anythingllm.*` command IDs and configuration keys unchanged.
+- Closes #10: keep TNG commands, settings, views, and state keys under `anythingllmTng.*`; use `anythingllm_tng_*` for language model tools. Do not read upstream settings or migrate the old API key.
 - Store chat transcripts under `globalStorageUri/history/` and agent run audit records under `globalStorageUri/agent-runs/`; do not put transcripts or agent steps in `globalState`. Migrate legacy histories only after verifying their files.
 - Keep the panel's thread dropdown and sidebar selection synchronized with Extension Host state; scope drafts and local histories by workspace and thread.
 - Closes #6: use `contributes.languageModelTools` and `vscode.lm.registerTool` for VS Code Chat integration, not the deprecated `@anythingllm` participant. Preserve the webview on VS Code 1.90-1.94; native tools require 1.95 or newer.

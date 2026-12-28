@@ -19,7 +19,7 @@ A custom webview-based chat with a **WhatsApp-style** layout — user messages o
 
 ### 💭 Collapsible `<think>` Blocks
 When the underlying model emits a reasoning trace (e.g. `<think>...</think>` tags or any chain-of-thought output), the panel renders it as a **collapsible section**:
-- Collapsed by default (configurable via `anythingllm.thinkBlocksCollapsed`)
+- Collapsed by default (configurable via `anythingllmTng.thinkBlocksCollapsed`)
 - Click the **💭 Thinking process** header to expand and inspect the model's reasoning
 - The reasoning stream is captured live, so you can expand mid-response and watch it grow
 
@@ -38,7 +38,7 @@ An autonomous AI Agent for complex goals. Instead of chatting directly, the agen
 2. **Execute tool calls** in a ReAct (Reason → Act → Observe) loop
 3. **Synthesize a final answer** when the goal is satisfied or the iteration budget is reached
 
-**Planner strategies** (configurable via `anythingllm.agentPlanner`):
+**Planner strategies** (configurable via `anythingllmTng.agentPlanner`):
 - `react` — ReAct loop, the most flexible (default)
 - `heuristic` — fast pattern-match intent detection
 - `llm` — ask the LLM to produce a JSON plan
@@ -61,7 +61,7 @@ An autonomous AI Agent for complex goals. Instead of chatting directly, the agen
 | `list_directory` | List entries in a directory |
 | `mcp_call` | Invoke a tool from an external MCP server |
 
-**Tool permission gate**: destructive tools (`file_write`, `terminal_exec`) require explicit user confirmation. Users can **Allow once**, **Always allow this session**, or **Deny**. Run `AnythingLLM: Reset Agent Tool Permissions` to clear approvals.
+**Tool permission gate**: destructive tools (`file_write`, `terminal_exec`) require explicit user confirmation. Users can **Allow once**, **Always allow this session**, or **Deny**. Run `AnythingLLM TNG: Reset Agent Tool Permissions` to clear approvals.
 
 **Closes #8:** When VS Code is unfocused, permission requests and agent completion, stopping, or failure generate VS Code notifications. Permission prompts still appear regardless of focus.
 
@@ -74,13 +74,13 @@ Workspace file tools accept relative paths or absolute paths inside the first wo
 - Invalid JSON tool arguments receive parser details and guidance to escape backslashes and inner quotes. Three consecutive malformed arguments or blocked calls from repeat-success, repeat-failure, or command-prefix guards terminate early with a `loop_detected` / partial-progress result. Failed read-only calls can be retried after a mutating tool executes.
 - Silent terminal commands are explicit: success shows `STDOUT: (empty)\nExit code: 0`; silent failures show `STDOUT: (empty)\nSTDERR: (empty)\nExit code: <code>`.
 - Terminal output has ANSI/VT control sequences removed; when only `STDERR` has content, repeat-command guidance points to it instead of claiming there was no output.
-- `anythingllm.agentMaxIterations` supports 1–20 iterations (default: 5).
+- `anythingllmTng.agentMaxIterations` supports 1–20 iterations (default: 5).
 
 **Usage**:
 - Toggle the 🤖 button in the Chat Panel header, or
 - Pick "Agent" from the slash command palette, or
 - Type `/agent <goal>` directly in the chat input, or
-- `Ctrl/Cmd+Shift+G` for a global toggle
+- `Ctrl+K Ctrl+Shift+G` (macOS: `Cmd+K Cmd+Shift+G`) for a global toggle
 
 The **Continue** follow-up retains the originating agent mode; ask follow-ups remain in ask mode.
 
@@ -92,10 +92,10 @@ The **Continue** follow-up retains the originating agent mode; ask follow-ups re
 ### 🧠 VS Code Language Model Tools
 Closes #6: the deprecated `@anythingllm` participant is replaced by native tools available to VS Code Chat agents on VS Code 1.95 or newer:
 
-- `#anythingllmListWorkspaces` — list workspaces and their slugs.
-- `#anythingllmVectorSearch` — search a workspace's embedded documents.
-- `#anythingllmQueryWorkspace` — send a message to a workspace or a specific thread; the server may save it in chat history.
-- `#anythingllmUploadDocument` — upload explicitly supplied text to document storage. Uploading does not embed it into a workspace.
+- `#anythingllmTngListWorkspaces` — list workspaces and their slugs.
+- `#anythingllmTngVectorSearch` — search a workspace's embedded documents.
+- `#anythingllmTngQueryWorkspace` — send a message to a workspace or a specific thread; the server may save it in chat history.
+- `#anythingllmTngUploadDocument` — upload explicitly supplied text to document storage. Uploading does not embed it into a workspace.
 
 Enable the tools in VS Code Chat's tool picker or reference them with `#`. Search, chat, and upload provide confirmation details before sending content to the configured server. The TNG Chat Panel and its slash commands remain available independently.
 
@@ -107,10 +107,10 @@ Enable the tools in VS Code Chat's tool picker or reference them with `#`. Searc
 - **Closes #7:** Select threads in the panel header or the sidebar; the Extension Host keeps both views synchronized. New Thread and refresh update the selector. Finish or stop an active response before switching conversations.
 - Creating or selecting a thread activates it for both `/ask` chat and `/agent` runs. Non-default threads use AnythingLLM's thread-specific `POST /v1/workspace/{workspaceSlug}/thread/{threadSlug}/stream-chat` route; the slug is part of the URL rather than an ignored workspace-level request field.
 - Chat history and drafts are scoped independently by workspace and thread.
-- To optionally import a thread's server chat history, enable `anythingllm.hydrateThreadHistory` in VS Code settings (off by default). On selection, the extension reads `GET /v1/workspace/{slug}/thread/{threadSlug}/chats` only when that custom thread has no local session; empty or failed reads leave local history unchanged. Existing sessions, including cleared sessions and pins, are never overwritten or resurrected.
+- To optionally import a thread's server chat history, enable `anythingllmTng.hydrateThreadHistory` in VS Code settings (off by default). On selection, the extension reads `GET /v1/workspace/{slug}/thread/{threadSlug}/chats` only when that custom thread has no local session; empty or failed reads leave local history unchanged. Existing sessions, including cleared sessions and pins, are never overwritten or resurrected.
 - Local chat sessions (including pinned messages and embedded agent steps) are stored as JSON under `globalStorageUri/history/<hashed-key>.json`; agent run audit records are stored under `globalStorageUri/agent-runs/`. On activation, legacy `globalState` histories are migrated and verified before their old keys are removed (#3). If migration fails or conflicts with an existing file, the legacy data is retained and an error is shown.
 - In **Settings > Agent & MCP**, **Workspace Chat History (`openAiHistory`)** reads the active workspace's server-side memory setting and updates it with an integer from 0 to 50. Presets provide `0` for Agent Mode and `6` for Ask Mode; they do not switch automatically. The setting affects all chats in that AnythingLLM workspace. Updating requires an API key with `workspace` scope; HTTP 403 displays a scope notice (#4).
-- AnythingLLM ignores client-sent `history` on `/stream-chat`; the legacy `anythingllm.multiTurnContext` setting is retained for compatibility but has no effect (#4).
+- AnythingLLM ignores client-sent `history` on `/stream-chat`; the deprecated `anythingllmTng.multiTurnContext` setting has no effect (#4).
 - Thread listings come from workspace details; older responses without threads fall back to workspace chat history.
 - **Clear Chat** uses the Extension Host's active thread and the Developer API's `reset: true` chat request to reset server-side LLM context for either the default or a custom thread. It clears local chat while retaining pinned messages for display, without resending those retained messages as multi-turn context. Historical messages remain visible in the AnythingLLM web UI; the API reset does not delete them. The Output channel logs the POST URL, thread slug, and response summary. Server failures and aborts are shown in the panel and local history is preserved.
 
@@ -167,7 +167,7 @@ Donate buttons are placed in **3 non-intrusive locations**:
 2. **Settings modal → About tab** — Saweria & PayPal buttons
 3. **Sidebar Workspaces view** — a 💜 "Support this project" row at the bottom, plus a heart icon in the view title bar
 
-All three trigger the same `AnythingLLM: Support / Donate` command, which opens a QuickPick to choose between Saweria (IDR) and PayPal (USD).
+All three trigger the same `AnythingLLM TNG: Support / Donate` command, which opens a QuickPick to choose between Saweria (IDR) and PayPal (USD).
 
 ## 📦 Prerequisites
 
@@ -181,7 +181,7 @@ All three trigger the same `AnythingLLM: Support / Donate` command, which opens 
 
 ```bash
 # Clone or navigate to the extension folder
-cd anythingllm-vscode
+cd vscode-anythingllm-tng
 
 # Install dependencies
 npm install
@@ -199,26 +199,28 @@ To test in VS Code:
 
 #### Set Base URL (if not the default)
 ```
-Command Palette (Ctrl/Cmd+Shift+P) → "AnythingLLM: Set Base URL"
+Command Palette (Ctrl/Cmd+Shift+P) → "AnythingLLM TNG: Set Base URL"
 ```
 Default: `http://localhost:3001/api` — change this if your instance lives elsewhere.
 
 #### Set API Key
 ```
-Command Palette → "AnythingLLM: Set API Key"
+Command Palette → "AnythingLLM TNG: Set API Key"
 ```
 The API key is stored securely in VS Code SecretStorage (OS keychain), never in plain config.
 
+**Closes #10:** TNG now uses independent `anythingllmTng.*` settings and its own API-key secret so it can run alongside upstream. Existing testers must re-enter their API key once and configure any customized settings under the new namespace; old settings and the old secret are not read or migrated. Existing TNG-owned file-backed chat history is retained.
+
 #### Pick a Workspace
-Open the AnythingLLM sidebar in the Activity Bar, click any workspace → "Set as Active".
+Open the AnythingLLM TNG sidebar in the Activity Bar, click any workspace → "Set as Active".
 Or via Command Palette:
 ```
-"AnythingLLM: Select Workspace"
+"AnythingLLM TNG: Select Workspace"
 ```
 
 ### 3. Start Chatting
 
-Open the Chat Panel with `Ctrl/Cmd+Shift+A` for the workspace selector, slash commands, agent toggle, settings, export, history, and document manager.
+Open the Chat Panel with `Ctrl+K Ctrl+Shift+A` (macOS: `Cmd+K Cmd+Shift+A`) for the workspace selector, slash commands, agent toggle, settings, export, history, and document manager.
 
 Alternatively, open VS Code Chat (`Ctrl/Cmd+L`) in agent mode, enable the AnythingLLM tools, and ask it to list workspaces or search a workspace.
 
@@ -228,29 +230,29 @@ Access via `File → Preferences → Settings` → search "AnythingLLM":
 
 | Setting | Default | Description |
 |---|---|---|
-| `anythingllm.baseUrl` | `http://localhost:3001/api` | Base URL of your AnythingLLM API instance (no trailing slash) |
-| `anythingllm.defaultWorkspace` | `""` | Default workspace slug used when the user hasn't picked one |
-| `anythingllm.chatMode` | `chat` | `chat` (LLM + RAG) or `query` (retrieval only, no LLM) |
-| `anythingllm.requestTimeoutMs` | `120000` | Request timeout in milliseconds |
-| `anythingllm.maxRetries` | `3` | Max retries for 5xx / network errors |
-| `anythingllm.showCitations` | `true` | Show source document citations under chat responses |
-| `anythingllm.enableTelemetry` | `true` | Log local telemetry (request count, errors, latency). No third-party calls |
-| `anythingllm.agentMode` | `false` | Enable Tier 3 Agent mode by default |
-| `anythingllm.uiTheme` | `auto` | Chat Panel theme: `auto` (follow VS Code), `dark`, or `light` |
-| `anythingllm.uiAccent` | `blue` | Accent color for buttons, badges, citations, agent plan: `blue` / `purple` / `green` / `orange` / `pink` |
-| `anythingllm.agentPlanner` | `react` | Planner strategy: `react` / `heuristic` / `llm` / `native` |
-| `anythingllm.agentMaxIterations` | `5` | Max ReAct iterations before the agent must synthesize a final answer (1–20) |
-| `anythingllm.multiTurnContext` | `true` | Deprecated; no effect. Use Workspace Chat History in the Chat Panel settings |
-| `anythingllm.thinkBlocksCollapsed` | `true` | Auto-collapse AI reasoning (`<think>` / chain-of-thought). Click to expand |
-| `anythingllm.showStatusBar` | `true` | Show a status bar item (active workspace + agent mode + token count) |
-| `anythingllm.costBudgetUsd` | `1.0` | Daily cost budget in USD. A warning appears when the estimate exceeds this |
-| `anythingllm.autoStartMcp` | `true` | Auto-start all enabled MCP servers when the extension activates |
-| `anythingllm.mcpServers` | `[]` | MCP server configurations (id, name, command, args, env, enabled) |
+| `anythingllmTng.baseUrl` | `http://localhost:3001/api` | Base URL of your AnythingLLM API instance (no trailing slash) |
+| `anythingllmTng.defaultWorkspace` | `""` | Default workspace slug used when the user hasn't picked one |
+| `anythingllmTng.chatMode` | `chat` | `chat` (LLM + RAG) or `query` (retrieval only, no LLM) |
+| `anythingllmTng.requestTimeoutMs` | `120000` | Request timeout in milliseconds |
+| `anythingllmTng.maxRetries` | `3` | Max retries for 5xx / network errors |
+| `anythingllmTng.showCitations` | `true` | Show source document citations under chat responses |
+| `anythingllmTng.enableTelemetry` | `true` | Log local telemetry (request count, errors, latency). No third-party calls |
+| `anythingllmTng.agentMode` | `false` | Enable Tier 3 Agent mode by default |
+| `anythingllmTng.uiTheme` | `auto` | Chat Panel theme: `auto` (follow VS Code), `dark`, or `light` |
+| `anythingllmTng.uiAccent` | `blue` | Accent color for buttons, badges, citations, agent plan: `blue` / `purple` / `green` / `orange` / `pink` |
+| `anythingllmTng.agentPlanner` | `react` | Planner strategy: `react` / `heuristic` / `llm` / `native` |
+| `anythingllmTng.agentMaxIterations` | `5` | Max ReAct iterations before the agent must synthesize a final answer (1–20) |
+| `anythingllmTng.multiTurnContext` | `true` | Deprecated; no effect. Use Workspace Chat History in the Chat Panel settings |
+| `anythingllmTng.thinkBlocksCollapsed` | `true` | Auto-collapse AI reasoning (`<think>` / chain-of-thought). Click to expand |
+| `anythingllmTng.showStatusBar` | `true` | Show a status bar item (active workspace + agent mode + token count) |
+| `anythingllmTng.costBudgetUsd` | `1.0` | Daily cost budget in USD. A warning appears when the estimate exceeds this |
+| `anythingllmTng.autoStartMcp` | `true` | Auto-start all enabled MCP servers when the extension activates |
+| `anythingllmTng.mcpServers` | `[]` | MCP server configurations (id, name, command, args, env, enabled) |
 
 ## 🏗️ Architecture
 
 ```
-anythingllm-vscode/
+vscode-anythingllm-tng/
 ├── src/
 │   ├── extension.ts            # Entry point & activation
 │   ├── languageModelTools.ts    # Native VS Code language model tools
@@ -332,16 +334,16 @@ npx @vscode/vsce package --no-dependencies -o .\anythingllm-tng.vsix
 
 Install the .vsix:
 ```bash
-code --install-extension anythingllm-vscode-0.3.0.vsix
+code --install-extension anythingllm-tng.vsix
 ```
 
 ## 🐛 Debugging
 
 ### View logs
 ```
-Command Palette → "AnythingLLM: Show Output Log"
+Command Palette → "AnythingLLM TNG: Show Output Log"
 ```
-Or open the **Output** panel (`Ctrl/Cmd+Shift+U`) → select the "AnythingLLM" channel.
+Or open the **Output** panel (`Ctrl/Cmd+Shift+U`) → select the "AnythingLLM TNG" channel.
 
 ### View telemetry
 After "Show Output Log", the tail of the log shows a summary:
@@ -351,7 +353,7 @@ Stats: X requests, Y errors, avg Zms, N tokens
 
 ### Verify API key & connectivity
 ```
-Command Palette → "AnythingLLM: Refresh Workspaces"
+Command Palette → "AnythingLLM TNG: Refresh Workspaces"
 ```
 
 If it fails, check:
@@ -364,7 +366,7 @@ If it fails, check:
 - Slash commands are more accurate than free-form prompts for specific tasks
 - For large documents, use `/upload` first and then ask via `/ask` — don't paste huge content into the chat box
 - `/search` is great for quick exploration without spending LLM tokens
-- Set `"anythingllm.chatMode": "query"` when you only need retrieval (saves tokens)
+- Set `"anythingllmTng.chatMode": "query"` when you only need retrieval (saves tokens)
 - Toggle `🤖` Agent mode for multi-step research or code-modification tasks
 - Pin important answers with 📌 so they survive "Clear Chat"
 - Export the conversation with 💾 before clearing if you want to keep a transcript

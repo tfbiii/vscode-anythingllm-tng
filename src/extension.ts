@@ -37,13 +37,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const workspaceTreeProvider = new WorkspaceTreeDataProvider(client);
   const threadTreeProvider = new ThreadTreeDataProvider(client);
 
-  const workspaceView = vscode.window.createTreeView('anythingllm.workspaces', {
+  const workspaceView = vscode.window.createTreeView('anythingllmTng.workspaces', {
     treeDataProvider: workspaceTreeProvider,
     showCollapseAll: false,
   });
   context.subscriptions.push(workspaceView);
 
-  const threadView = vscode.window.createTreeView('anythingllm.threads', {
+  const threadView = vscode.window.createTreeView('anythingllmTng.threads', {
     treeDataProvider: threadTreeProvider,
     showCollapseAll: false,
   });
@@ -108,19 +108,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   }));
   syncThreadSelection();
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.openChatPanel', () => {
+    vscode.commands.registerCommand('anythingllmTng.openChatPanel', () => {
       chatPanel.show();
     })
   );
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.clearChat', () => {
+    vscode.commands.registerCommand('anythingllmTng.clearChat', () => {
       chatPanel.show();
     })
   );
 
   // ─── Tier 3 Agent commands ────────────────────────────────────────────
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.runAgent', async () => {
+    vscode.commands.registerCommand('anythingllmTng.runAgent', async () => {
       chatPanel.show();
       const goal = await vscode.window.showInputBox({
         prompt: 'Goal for the Agent',
@@ -135,12 +135,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.toggleAgentMode', () => {
+    vscode.commands.registerCommand('anythingllmTng.toggleAgentMode', () => {
       const current = vscode.workspace
-        .getConfiguration('anythingllm')
+        .getConfiguration('anythingllmTng')
         .get<boolean>('agentMode', false);
       vscode.workspace
-        .getConfiguration('anythingllm')
+        .getConfiguration('anythingllmTng')
         .update('agentMode', !current, vscode.ConfigurationTarget.Global);
       vscode.window.showInformationMessage(
         `🤖 Agent mode: ${!current ? 'ON' : 'OFF'}`
@@ -151,7 +151,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   // ─── v0.3.0 new commands ───────────────────────────────────────────────
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.exportChat', () => {
+    vscode.commands.registerCommand('anythingllmTng.exportChat', () => {
       chatPanel.show();
       // User uses the export button in chat panel
       vscode.window.showInformationMessage('Click the 💾 button in the Chat Panel header to export.');
@@ -159,21 +159,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.showHistory', () => {
+    vscode.commands.registerCommand('anythingllmTng.showHistory', () => {
       chatPanel.show();
       vscode.window.showInformationMessage('Click the 📜 button in the Chat Panel header to view history.');
     })
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.workspaceDocuments', () => {
+    vscode.commands.registerCommand('anythingllmTng.workspaceDocuments', () => {
       chatPanel.show();
       vscode.window.showInformationMessage('Click the 🗂️ button in the Chat Panel header to manage documents.');
     })
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.showAgentRuns', async () => {
+    vscode.commands.registerCommand('anythingllmTng.showAgentRuns', async () => {
       // Use AgentRunHistory's picker directly via chatPanel (we don't have direct ref, so use command)
       // Actually we need to expose this — for now, just open chat panel and hint
       chatPanel.show();
@@ -182,7 +182,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   );
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.resetPermissions', () => {
+    vscode.commands.registerCommand('anythingllmTng.resetPermissions', () => {
       resetPermissions();
       vscode.window.showInformationMessage('🤖 Agent tool permissions have been reset.');
     })
@@ -205,7 +205,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     // Wire up agent mode + streaming state to status bar
     context.subscriptions.push(
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration('anythingllm.agentMode')) {
+        if (e.affectsConfiguration('anythingllmTng.agentMode')) {
           statusBar.setAgentMode(Config.section.get<boolean>('agentMode', false));
         }
       })
@@ -248,17 +248,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       // Show walkthrough on first launch
       vscode.window
         .showInformationMessage(
-          'AnythingLLM: Welcome! Set your API key to start using the extension.',
+          'AnythingLLM TNG: Welcome! Set your API key to start using the extension.',
           'Set API Key',
           'Take Tour'
         )
         .then((a) => {
           if (a === 'Set API Key') {
-            vscode.commands.executeCommand('anythingllm.setApiKey');
+            vscode.commands.executeCommand('anythingllmTng.setApiKey');
           } else if (a === 'Take Tour') {
             vscode.commands.executeCommand(
               'workbench.action.openWalkthrough',
-              'nbs-computers.anythingllm-tng#anythingllm.welcome'
+              'nbs-computers.anythingllm-tng#anythingllmTng.welcome'
             );
           }
         });

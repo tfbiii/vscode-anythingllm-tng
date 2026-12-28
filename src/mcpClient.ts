@@ -50,7 +50,7 @@ export class McpClient {
    */
   static getConfiguredServers(): McpServerConfig[] {
     return vscode.workspace
-      .getConfiguration('anythingllm')
+      .getConfiguration('anythingllmTng')
       .get<McpServerConfig[]>('mcpServers', []);
   }
 
@@ -99,7 +99,7 @@ export class McpClient {
       await this.sendRequest(server, 'initialize', {
         protocolVersion: '2024-11-05',
         capabilities: {},
-        clientInfo: { name: 'anythingllm-vscode', version: '0.3.0' },
+        clientInfo: { name: 'anythingllm-tng-vscode', version: '0.3.0' },
       });
       // Send initialized notification
       this.sendNotification(server, 'notifications/initialized', {});

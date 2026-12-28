@@ -33,23 +33,23 @@
   "contributes": {
     "languageModelTools": [
       {
-        "name": "anythingllm_list_workspaces",
-        "displayName": "AnythingLLM: List Workspaces",
+        "name": "anythingllm_tng_list_workspaces",
+        "displayName": "AnythingLLM TNG: List Workspaces",
         "modelDescription": "List accessible AnythingLLM workspaces and their slugs. Use this to find a workspace slug before searching or querying.",
         "userDescription": "List accessible AnythingLLM workspaces.",
         "canBeReferencedInPrompt": true,
-        "toolReferenceName": "anythingllmListWorkspaces",
-        "tags": ["anythingllm"],
+        "toolReferenceName": "anythingllmTngListWorkspaces",
+        "tags": ["anythingllm-tng"],
         "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
       },
       {
-        "name": "anythingllm_vector_search",
-        "displayName": "AnythingLLM: Search Workspace",
+        "name": "anythingllm_tng_vector_search",
+        "displayName": "AnythingLLM TNG: Search Workspace",
         "modelDescription": "Search embedded documents in an AnythingLLM workspace without invoking its language model. Requires the exact workspace slug and a search query.",
         "userDescription": "Search embedded documents in an AnythingLLM workspace.",
         "canBeReferencedInPrompt": true,
-        "toolReferenceName": "anythingllmVectorSearch",
-        "tags": ["anythingllm"],
+        "toolReferenceName": "anythingllmTngVectorSearch",
+        "tags": ["anythingllm-tng"],
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -62,13 +62,13 @@
         }
       },
       {
-        "name": "anythingllm_query_workspace",
-        "displayName": "AnythingLLM: Query Workspace",
+        "name": "anythingllm_tng_query_workspace",
+        "displayName": "AnythingLLM TNG: Query Workspace",
         "modelDescription": "Send a message to an AnythingLLM workspace or thread and return its answer and sources. The server may save the message in chat history. Use query mode for document-only answers.",
         "userDescription": "Send a message to an AnythingLLM workspace or thread.",
         "canBeReferencedInPrompt": true,
-        "toolReferenceName": "anythingllmQueryWorkspace",
-        "tags": ["anythingllm"],
+        "toolReferenceName": "anythingllmTngQueryWorkspace",
+        "tags": ["anythingllm-tng"],
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -82,13 +82,13 @@
         }
       },
       {
-        "name": "anythingllm_upload_document",
-        "displayName": "AnythingLLM: Upload Document",
+        "name": "anythingllm_tng_upload_document",
+        "displayName": "AnythingLLM TNG: Upload Document",
         "modelDescription": "Upload explicitly supplied text content as a document to AnythingLLM document storage. This does not read local files or embed the document into a workspace. Ask the user before sending content.",
         "userDescription": "Upload supplied text to AnythingLLM document storage.",
         "canBeReferencedInPrompt": true,
-        "toolReferenceName": "anythingllmUploadDocument",
-        "tags": ["anythingllm"],
+        "toolReferenceName": "anythingllmTngUploadDocument",
+        "tags": ["anythingllm-tng"],
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -103,226 +103,226 @@
     "viewsContainers": {
       "activitybar": [
         {
-          "id": "anythingllm-sidebar",
-          "title": "AnythingLLM",
+          "id": "anythingllm-tng-sidebar",
+          "title": "AnythingLLM TNG",
           "icon": "media/icon.png"
         }
       ]
     },
     "views": {
-      "anythingllm-sidebar": [
+      "anythingllm-tng-sidebar": [
         {
           "icon": "media/icon.png",
-          "id": "anythingllm.workspaces",
+          "id": "anythingllmTng.workspaces",
           "name": "Workspaces"
         },
         {
           "icon": "media/icon.png",
-          "id": "anythingllm.threads",
+          "id": "anythingllmTng.threads",
           "name": "Threads"
         }
       ]
     },
     "viewsWelcome": [
       {
-        "view": "anythingllm.workspaces",
-        "contents": "No API key configured yet.\n[Configure API Key](command:anythingllm.setApiKey)\nOr set the Base URL first:\n[Set Base URL](command:anythingllm.setBaseUrl)\n\nOr open the full Chat Panel:\n[Open Chat Panel](command:anythingllm.openChatPanel)"
+        "view": "anythingllmTng.workspaces",
+        "contents": "No API key configured yet.\n[Configure API Key](command:anythingllmTng.setApiKey)\nOr set the Base URL first:\n[Set Base URL](command:anythingllmTng.setBaseUrl)\n\nOr open the full Chat Panel:\n[Open Chat Panel](command:anythingllmTng.openChatPanel)"
       },
       {
-        "view": "anythingllm.threads",
-        "contents": "No threads yet. Create one or start chatting:\n[Open Chat Panel](command:anythingllm.openChatPanel)\n[New Thread](command:anythingllm.newThread)"
+        "view": "anythingllmTng.threads",
+        "contents": "No threads yet. Create one or start chatting:\n[Open Chat Panel](command:anythingllmTng.openChatPanel)\n[New Thread](command:anythingllmTng.newThread)"
       }
     ],
     "commands": [
       {
-        "command": "anythingllm.setApiKey",
+        "command": "anythingllmTng.setApiKey",
         "title": "Set API Key",
-        "category": "AnythingLLM"
+        "category": "AnythingLLM TNG"
       },
       {
-        "command": "anythingllm.setBaseUrl",
+        "command": "anythingllmTng.setBaseUrl",
         "title": "Set Base URL",
-        "category": "AnythingLLM"
+        "category": "AnythingLLM TNG"
       },
       {
-        "command": "anythingllm.selectWorkspace",
+        "command": "anythingllmTng.selectWorkspace",
         "title": "Select Workspace",
-        "category": "AnythingLLM"
+        "category": "AnythingLLM TNG"
       },
       {
-        "command": "anythingllm.refreshWorkspaces",
+        "command": "anythingllmTng.refreshWorkspaces",
         "title": "Refresh Workspaces",
-        "category": "AnythingLLM",
+        "category": "AnythingLLM TNG",
         "icon": "$(refresh)"
       },
       {
-        "command": "anythingllm.uploadActiveFile",
+        "command": "anythingllmTng.uploadActiveFile",
         "title": "Upload Active File to Workspace",
-        "category": "AnythingLLM",
+        "category": "AnythingLLM TNG",
         "icon": "$(cloud-upload)"
       },
       {
-        "command": "anythingllm.newThread",
+        "command": "anythingllmTng.newThread",
         "title": "New Thread",
-        "category": "AnythingLLM",
+        "category": "AnythingLLM TNG",
         "icon": "$(add)"
       },
       {
-        "command": "anythingllm.openSettings",
+        "command": "anythingllmTng.openSettings",
         "title": "Open Settings",
-        "category": "AnythingLLM",
+        "category": "AnythingLLM TNG",
         "icon": "$(settings-gear)"
       },
       {
-        "command": "anythingllm.showOutput",
+        "command": "anythingllmTng.showOutput",
         "title": "Show Output Log",
-        "category": "AnythingLLM"
+        "category": "AnythingLLM TNG"
       },
       {
-        "command": "anythingllm.openChatPanel",
+        "command": "anythingllmTng.openChatPanel",
         "title": "Open Chat Panel",
-        "category": "AnythingLLM",
+        "category": "AnythingLLM TNG",
         "icon": "$(comment-discussion)"
       },
       {
-        "command": "anythingllm.clearChat",
+        "command": "anythingllmTng.clearChat",
         "title": "Clear Chat",
-        "category": "AnythingLLM",
+        "category": "AnythingLLM TNG",
         "icon": "$(clear-all)"
       },
       {
-        "command": "anythingllm.runAgent",
+        "command": "anythingllmTng.runAgent",
         "title": "Run Agent (Tier 3)",
-        "category": "AnythingLLM",
+        "category": "AnythingLLM TNG",
         "icon": "$(robot)"
       },
       {
-        "command": "anythingllm.toggleAgentMode",
+        "command": "anythingllmTng.toggleAgentMode",
         "title": "Toggle Agent Mode",
-        "category": "AnythingLLM",
+        "category": "AnythingLLM TNG",
         "icon": "$(robot)"
       },
       {
-        "command": "anythingllm.exportChat",
+        "command": "anythingllmTng.exportChat",
         "title": "Export Chat",
-        "category": "AnythingLLM",
+        "category": "AnythingLLM TNG",
         "icon": "$(export)"
       },
       {
-        "command": "anythingllm.showHistory",
+        "command": "anythingllmTng.showHistory",
         "title": "Show Chat History",
-        "category": "AnythingLLM",
+        "category": "AnythingLLM TNG",
         "icon": "$(history)"
       },
       {
-        "command": "anythingllm.workspaceDocuments",
+        "command": "anythingllmTng.workspaceDocuments",
         "title": "Manage Workspace Documents",
-        "category": "AnythingLLM",
+        "category": "AnythingLLM TNG",
         "icon": "$(folder-opened)"
       },
       {
-        "command": "anythingllm.showAgentRuns",
+        "command": "anythingllmTng.showAgentRuns",
         "title": "Show Agent Run History",
-        "category": "AnythingLLM",
+        "category": "AnythingLLM TNG",
         "icon": "$(output)"
       },
       {
-        "command": "anythingllm.resetPermissions",
+        "command": "anythingllmTng.resetPermissions",
         "title": "Reset Agent Tool Permissions",
-        "category": "AnythingLLM"
+        "category": "AnythingLLM TNG"
       },
       {
-        "command": "anythingllm.openDonate",
+        "command": "anythingllmTng.openDonate",
         "title": "Support / Donate",
-        "category": "AnythingLLM",
+        "category": "AnythingLLM TNG",
         "icon": "$(heart)"
       },
       {
-        "command": "anythingllm.embedDocument",
+        "command": "anythingllmTng.embedDocument",
         "title": "Embed Existing Document into Workspace",
-        "category": "AnythingLLM",
+        "category": "AnythingLLM TNG",
         "icon": "$(link)"
       }
     ],
     "keybindings": [
       {
-        "command": "anythingllm.openChatPanel",
-        "key": "ctrl+shift+a",
-        "mac": "cmd+shift+a"
+        "command": "anythingllmTng.openChatPanel",
+        "key": "ctrl+k ctrl+shift+a",
+        "mac": "cmd+k cmd+shift+a"
       },
       {
-        "command": "anythingllm.toggleAgentMode",
-        "key": "ctrl+shift+g",
-        "mac": "cmd+shift+g"
+        "command": "anythingllmTng.toggleAgentMode",
+        "key": "ctrl+k ctrl+shift+g",
+        "mac": "cmd+k cmd+shift+g"
       }
     ],
     "menus": {
       "view/title": [
         {
-          "command": "anythingllm.openChatPanel",
-          "when": "view == anythingllm.workspaces || view == anythingllm.threads",
+          "command": "anythingllmTng.openChatPanel",
+          "when": "view == anythingllmTng.workspaces || view == anythingllmTng.threads",
           "group": "navigation@1"
         },
         {
-          "command": "anythingllm.refreshWorkspaces",
-          "when": "view == anythingllm.workspaces",
+          "command": "anythingllmTng.refreshWorkspaces",
+          "when": "view == anythingllmTng.workspaces",
           "group": "navigation@2"
         },
         {
-          "command": "anythingllm.openSettings",
-          "when": "view == anythingllm.workspaces",
+          "command": "anythingllmTng.openSettings",
+          "when": "view == anythingllmTng.workspaces",
           "group": "navigation@3"
         },
         {
-          "command": "anythingllm.openDonate",
-          "when": "view == anythingllm.workspaces",
+          "command": "anythingllmTng.openDonate",
+          "when": "view == anythingllmTng.workspaces",
           "group": "navigation@4"
         },
         {
-          "command": "anythingllm.newThread",
-          "when": "view == anythingllm.threads",
+          "command": "anythingllmTng.newThread",
+          "when": "view == anythingllmTng.threads",
           "group": "navigation@2"
         }
       ],
       "view/item/context": [
         {
-          "command": "anythingllm.selectWorkspace",
-          "when": "view == anythingllm.workspaces && viewItem == workspace",
+          "command": "anythingllmTng.selectWorkspace",
+          "when": "view == anythingllmTng.workspaces && viewItem == workspace",
           "group": "inline"
         },
         {
-          "command": "anythingllm.uploadActiveFile",
-          "when": "view == anythingllm.workspaces && viewItem == workspace",
+          "command": "anythingllmTng.uploadActiveFile",
+          "when": "view == anythingllmTng.workspaces && viewItem == workspace",
           "group": "inline"
         }
       ],
       "editor/context": [
         {
-          "command": "anythingllm.uploadActiveFile",
+          "command": "anythingllmTng.uploadActiveFile",
           "when": "editorTextFocus",
-          "group": "anythingllm@1"
+          "group": "anythingllmTng@1"
         }
       ]
     },
     "configuration": {
-      "title": "AnythingLLM",
+      "title": "AnythingLLM TNG",
       "properties": {
-        "anythingllm.baseUrl": {
+        "anythingllmTng.baseUrl": {
           "type": "string",
           "default": "http://localhost:3001/api",
           "description": "Base URL of your AnythingLLM API instance (no trailing slash). Example: http://localhost:3001/api"
         },
-        "anythingllm.defaultWorkspace": {
+        "anythingllmTng.defaultWorkspace": {
           "type": "string",
           "default": "",
           "description": "Default workspace slug used when the user hasn't picked one."
         },
-        "anythingllm.hydrateThreadHistory": {
+        "anythingllmTng.hydrateThreadHistory": {
           "type": "boolean",
           "default": false,
           "description": "Import server chat history when selecting a thread that has no local history. Existing or cleared local sessions are never overwritten."
         },
-        "anythingllm.chatMode": {
+        "anythingllmTng.chatMode": {
           "type": "string",
           "enum": [
             "chat",
@@ -335,32 +335,32 @@
           "default": "chat",
           "description": "Default mode when chatting with a workspace."
         },
-        "anythingllm.requestTimeoutMs": {
+        "anythingllmTng.requestTimeoutMs": {
           "type": "number",
           "default": 120000,
           "description": "Request timeout to the AnythingLLM API, in milliseconds."
         },
-        "anythingllm.maxRetries": {
+        "anythingllmTng.maxRetries": {
           "type": "number",
           "default": 3,
           "description": "Maximum number of retries on request failure (5xx / network error)."
         },
-        "anythingllm.enableTelemetry": {
+        "anythingllmTng.enableTelemetry": {
           "type": "boolean",
           "default": true,
           "description": "Enable local telemetry logging (request count, error count, latency). Does not send data to any third party."
         },
-        "anythingllm.showCitations": {
+        "anythingllmTng.showCitations": {
           "type": "boolean",
           "default": true,
           "description": "Show source document citations / references under chat responses."
         },
-        "anythingllm.agentMode": {
+        "anythingllmTng.agentMode": {
           "type": "boolean",
           "default": false,
           "description": "Enable Tier 3 Agent mode by default. The agent will plan + execute tool calls autonomously for complex goals."
         },
-        "anythingllm.uiTheme": {
+        "anythingllmTng.uiTheme": {
           "type": "string",
           "enum": ["auto", "dark", "light"],
           "default": "auto",
@@ -371,7 +371,7 @@
             "Light — force light theme"
           ]
         },
-        "anythingllm.uiAccent": {
+        "anythingllmTng.uiAccent": {
           "type": "string",
           "enum": ["blue", "purple", "green", "orange", "pink"],
           "default": "blue",
@@ -384,7 +384,7 @@
             "Pink (#db2777)"
           ]
         },
-        "anythingllm.agentPlanner": {
+        "anythingllmTng.agentPlanner": {
           "type": "string",
           "enum": ["react", "heuristic", "llm", "native"],
           "default": "react",
@@ -396,40 +396,40 @@
             "native — use the model's native function-calling API"
           ]
         },
-        "anythingllm.agentMaxIterations": {
+        "anythingllmTng.agentMaxIterations": {
           "type": "number",
           "default": 5,
           "minimum": 1,
           "maximum": 20,
           "description": "Maximum ReAct loop iterations before the agent is forced to synthesize a final answer."
         },
-        "anythingllm.multiTurnContext": {
+        "anythingllmTng.multiTurnContext": {
           "type": "boolean",
           "default": true,
           "deprecationMessage": "This legacy setting has no effect. Use Workspace Chat History (openAiHistory) in the Chat Panel settings."
         },
-        "anythingllm.thinkBlocksCollapsed": {
+        "anythingllmTng.thinkBlocksCollapsed": {
           "type": "boolean",
           "default": true,
           "description": "Auto-collapse AI reasoning (<think> / chain-of-thought). Click to expand."
         },
-        "anythingllm.showStatusBar": {
+        "anythingllmTng.showStatusBar": {
           "type": "boolean",
           "default": true,
           "description": "Show a status bar item (active workspace + agent mode + token count)."
         },
-        "anythingllm.costBudgetUsd": {
+        "anythingllmTng.costBudgetUsd": {
           "type": "number",
           "default": 1.0,
           "minimum": 0,
           "description": "Daily cost budget in USD. A warning appears when the estimated cost exceeds the budget."
         },
-        "anythingllm.autoStartMcp": {
+        "anythingllmTng.autoStartMcp": {
           "type": "boolean",
           "default": true,
           "description": "Auto-start all enabled MCP servers when the extension activates."
         },
-        "anythingllm.mcpServers": {
+        "anythingllmTng.mcpServers": {
           "type": "array",
           "default": [],
           "description": "MCP (Model Context Protocol) server configurations. Each server runs as a child process with stdio JSON-RPC.",
@@ -450,22 +450,22 @@
     },
     "walkthroughs": [
       {
-        "id": "anythingllm.welcome",
+        "id": "anythingllmTng.welcome",
         "title": "Welcome to AnythingLLM for VS Code",
         "description": "Chat with your documents, leverage RAG, and run autonomous AI agents directly from VS Code.",
         "steps": [
           {
             "id": "setup",
             "title": "1. Configure API Access",
-            "description": "Set your AnythingLLM instance URL and API key.\n[Set API Key](command:anythingllm.setApiKey)\n[Set Base URL](command:anythingllm.setBaseUrl)",
+            "description": "Set your AnythingLLM instance URL and API key.\n[Set API Key](command:anythingllmTng.setApiKey)\n[Set Base URL](command:anythingllmTng.setBaseUrl)",
             "media": {
-              "markdown": "Configure your **AnythingLLM instance** URL and API key to get started.\n\n- Default Base URL: `http://localhost:3001/api`\n- API key is stored securely in VS Code SecretStorage (OS keychain)\n\nRun `AnythingLLM: Set API Key` from the Command Palette."
+              "markdown": "Configure your **AnythingLLM instance** URL and API key to get started.\n\n- Default Base URL: `http://localhost:3001/api`\n- API key is stored securely in VS Code SecretStorage (OS keychain)\n\nRun `AnythingLLM TNG: Set API Key` from the Command Palette."
             }
           },
           {
             "id": "open-chat",
             "title": "2. Open Chat Panel",
-            "description": "Open the AnythingLLM Chat Panel — your hub for chat, agent, and all features.\n[Open Chat Panel](command:anythingllm.openChatPanel)",
+            "description": "Open the AnythingLLM Chat Panel — your hub for chat, agent, and all features.\n[Open Chat Panel](command:anythingllmTng.openChatPanel)",
             "media": {
               "markdown": "Press **Ctrl+Shift+A** (Cmd+Shift+A on Mac) to open the Chat Panel.\n\nThe panel includes:\n- Workspace selector\n- Slash commands (Ask, Summarize, Explain, Search, Upload, Agent)\n- Streaming chat with citations\n- Comprehensive settings (6 tabs)"
             }
@@ -473,7 +473,7 @@
           {
             "id": "agent-mode",
             "title": "3. Try Agent Mode (Tier 3)",
-            "description": "Activate Agent Mode for autonomous multi-step task execution.\n[Toggle Agent Mode](command:anythingllm.toggleAgentMode)",
+            "description": "Activate Agent Mode for autonomous multi-step task execution.\n[Toggle Agent Mode](command:anythingllmTng.toggleAgentMode)",
             "media": {
               "markdown": "Agent Mode runs a **ReAct loop** (Reason → Act → Observe) with 13 tools:\n\n- `vector_search` — search AnythingLLM documents\n- `file_read` / `file_write` — manipulate workspace files\n- `grep_search` — regex search with ripgrep\n- `terminal_exec` — run a shell command (with permission)\n- `web_fetch` — fetch a URL as context\n- `run_diagnostics` — pull VS Code diagnostics\n- `git_status` / `git_diff`\n- `mcp_call` — invoke an external MCP tool\n- And more\n\nTry: `🤖 Find documents about the leave policy and summarize the key points`"
             }
@@ -481,7 +481,7 @@
           {
             "id": "explore-features",
             "title": "4. Explore All Features",
-            "description": "Image upload, export chat, pin messages, MCP integration, and more.\n[Open Settings](command:anythingllm.openSettings)",
+            "description": "Image upload, export chat, pin messages, MCP integration, and more.\n[Open Settings](command:anythingllmTng.openSettings)",
             "media": {
               "markdown": "Other features to explore:\n\n- 🖼️ **Image upload** — drag & drop or paste images\n- 💾 **Export chat** — to Markdown or JSON\n- 📌 **Pin messages** — important messages survive Clear\n- 🗂️ **Workspace Documents** — manage workspace documents\n- 🤖 **Agent Run History** — audit log of agent executions\n- 🔌 **MCP** — Model Context Protocol for external tools\n- 📊 **Token tracker** — token & cost estimation\n- 💭 **Collapsible think blocks** — AI reasoning hidden by default, click to expand"
             }

@@ -121,12 +121,12 @@ function uploadInput(value: unknown): { fileName: string; content: string } {
 
 export function createLanguageModelTools(client: AnythingLLMClient): Tool[] {
   return [
-    createTool('anythingllm_list_workspaces', async (value, signal) => {
+    createTool('anythingllm_tng_list_workspaces', async (value, signal) => {
       objectInput(value, []);
       const workspaces = await client.listWorkspaces(signal);
       return workspaces.map(({ name, slug: workspaceSlug }) => ({ name, slug: workspaceSlug }));
     }),
-    createTool('anythingllm_vector_search', async (value, signal) => {
+    createTool('anythingllm_tng_vector_search', async (value, signal) => {
       const input = searchInput(value);
       const results = await client.vectorSearch(input.workspaceSlug, input.query, input.topN, signal);
       return results.map((item) => ({
@@ -141,7 +141,7 @@ export function createLanguageModelTools(client: AnythingLLMClient): Tool[] {
         },
       };
     }),
-    createTool('anythingllm_query_workspace', async (value, signal) => {
+    createTool('anythingllm_tng_query_workspace', async (value, signal) => {
       const input = queryInput(value);
       return client.queryWorkspace(input.workspaceSlug, input.message, {
         threadSlug: input.threadSlug, mode: input.mode, signal,
@@ -155,7 +155,7 @@ export function createLanguageModelTools(client: AnythingLLMClient): Tool[] {
         },
       };
     }),
-    createTool('anythingllm_upload_document', async (value, signal) => {
+    createTool('anythingllm_tng_upload_document', async (value, signal) => {
       const input = uploadInput(value);
       const result = await client.uploadFile(Buffer.from(input.content, 'utf8'), input.fileName, 'text/plain', {
         signal, disableRetries: true,

@@ -20,9 +20,9 @@ export function registerCommands(
   threadTree: ThreadTreeDataProvider,
   chatPanel: ChatPanelProvider
 ): void {
-  // ─── anythingllm.setApiKey ───────────────────────────────────────────────
+  // ─── anythingllmTng.setApiKey ───────────────────────────────────────────────
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.setApiKey', async () => {
+    vscode.commands.registerCommand('anythingllmTng.setApiKey', async () => {
       const input = await vscode.window.showInputBox({
         prompt: 'AnythingLLM API Key',
         placeHolder: 'Enter the API key from your AnythingLLM instance',
@@ -56,9 +56,9 @@ export function registerCommands(
     })
   );
 
-  // ─── anythingllm.setBaseUrl ──────────────────────────────────────────────
+  // ─── anythingllmTng.setBaseUrl ──────────────────────────────────────────────
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.setBaseUrl', async () => {
+    vscode.commands.registerCommand('anythingllmTng.setBaseUrl', async () => {
       const current = Config.baseUrl;
       const input = await vscode.window.showInputBox({
         prompt: 'AnythingLLM API Base URL',
@@ -82,10 +82,10 @@ export function registerCommands(
     })
   );
 
-  // ─── anythingllm.selectWorkspace ─────────────────────────────────────────
+  // ─── anythingllmTng.selectWorkspace ─────────────────────────────────────────
   context.subscriptions.push(
     vscode.commands.registerCommand(
-      'anythingllm.selectWorkspace',
+      'anythingllmTng.selectWorkspace',
       async (item?: { workspace?: { slug: string; name: string } }) => {
         let slug: string | undefined;
         let name: string | undefined;
@@ -129,9 +129,9 @@ export function registerCommands(
     )
   );
 
-  // ─── anythingllm.refreshWorkspaces ───────────────────────────────────────
+  // ─── anythingllmTng.refreshWorkspaces ───────────────────────────────────────
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.refreshWorkspaces', async () => {
+    vscode.commands.registerCommand('anythingllmTng.refreshWorkspaces', async () => {
       workspaceTree.refresh();
       threadTree.refresh();
       const slug = StateManager.instance.activeWorkspaceSlug;
@@ -139,10 +139,10 @@ export function registerCommands(
     })
   );
 
-  // ─── anythingllm.uploadActiveFile ────────────────────────────────────────
+  // ─── anythingllmTng.uploadActiveFile ────────────────────────────────────────
   context.subscriptions.push(
     vscode.commands.registerCommand(
-      'anythingllm.uploadActiveFile',
+      'anythingllmTng.uploadActiveFile',
       async () => {
         const editor = vscode.window.activeTextEditor;
         if (!editor) {
@@ -249,9 +249,9 @@ export function registerCommands(
     )
   );
 
-  // ─── anythingllm.newThread ───────────────────────────────────────────────
+  // ─── anythingllmTng.newThread ───────────────────────────────────────────────
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.newThread', async () => {
+    vscode.commands.registerCommand('anythingllmTng.newThread', async () => {
       let slug = StateManager.instance.activeWorkspaceSlug;
       if (!slug) {
         const picked = await pickWorkspace(client);
@@ -275,10 +275,10 @@ export function registerCommands(
     })
   );
 
-  // ─── anythingllm.embedDocument ───────────────────────────────────────────
+  // ─── anythingllmTng.embedDocument ───────────────────────────────────────────
   context.subscriptions.push(
     vscode.commands.registerCommand(
-      'anythingllm.embedDocument',
+      'anythingllmTng.embedDocument',
       async (workspaceSlug?: string, documentNames?: string[]) => {
         // Interactive mode: pick workspace + document
         if (!workspaceSlug || !documentNames) {
@@ -322,9 +322,9 @@ export function registerCommands(
     )
   );
 
-  // ─── anythingllm.openSettings ────────────────────────────────────────────
+  // ─── anythingllmTng.openSettings ────────────────────────────────────────────
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.openSettings', () => {
+    vscode.commands.registerCommand('anythingllmTng.openSettings', () => {
       vscode.commands.executeCommand(
         'workbench.action.openSettings',
         '@ext:nbs-computers.anythingllm-tng'
@@ -332,9 +332,9 @@ export function registerCommands(
     })
   );
 
-  // ─── anythingllm.showOutput ──────────────────────────────────────────────
+  // ─── anythingllmTng.showOutput ──────────────────────────────────────────────
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.showOutput', () => {
+    vscode.commands.registerCommand('anythingllmTng.showOutput', () => {
       const stats = Telemetry.getStats();
       Logger.show();
       Logger.info(
@@ -343,7 +343,7 @@ export function registerCommands(
     })
   );
 
-  // ─── anythingllm.openDonate ──────────────────────────────────────────────
+  // ─── anythingllmTng.openDonate ──────────────────────────────────────────────
   // Shows a QuickPick with the configured donate platforms (Saweria / PayPal),
   // then opens the chosen URL externally. Non-intrusive: voluntary only.
   //
@@ -351,7 +351,7 @@ export function registerCommands(
   // NOT from VS Code settings — the extension author edits that file directly
   // to bake their own donate links into the distributed .vsix.
   context.subscriptions.push(
-    vscode.commands.registerCommand('anythingllm.openDonate', async () => {
+    vscode.commands.registerCommand('anythingllmTng.openDonate', async () => {
       if (DONATE_LINKS.length === 0) {
         vscode.window.showInformationMessage(
           'No donate URLs are configured. The extension author can add them in src/donateConfig.ts.'
@@ -422,7 +422,7 @@ function handleApiError(err: unknown): void {
         )
         .then((a) => {
           if (a === 'Set API Key') {
-            vscode.commands.executeCommand('anythingllm.setApiKey');
+            vscode.commands.executeCommand('anythingllmTng.setApiKey');
           }
         });
       return;

@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
  */
 export class Config {
   static get section(): vscode.WorkspaceConfiguration {
-    return vscode.workspace.getConfiguration('anythingllm');
+    return vscode.workspace.getConfiguration('anythingllmTng');
   }
 
   static get baseUrl(): string {

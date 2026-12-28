@@ -19,14 +19,14 @@ export class StatusBar {
       vscode.StatusBarAlignment.Right,
       100
     );
-    this.item.command = 'anythingllm.openChatPanel';
-    this.item.tooltip = 'AnythingLLM — Click to open Chat Panel';
+    this.item.command = 'anythingllmTng.openChatPanel';
+    this.item.tooltip = 'AnythingLLM TNG — Click to open Chat Panel';
     this.update();
     this.item.show();
 
     // React to config changes
     vscode.workspace.onDidChangeConfiguration((e) => {
-      if (e.affectsConfiguration('anythingllm')) {
+      if (e.affectsConfiguration('anythingllmTng')) {
         this.update();
       }
     });
@@ -62,7 +62,7 @@ export class StatusBar {
 
   private buildTooltip(): string {
     const lines = [
-      'AnythingLLM for VS Code',
+      'AnythingLLM TNG for VS Code',
       `Workspace: ${StateManager.instance.activeWorkspaceSlug || '(none)'}`,
       `Base URL: ${Config.baseUrl}`,
       `Agent mode: ${this.agentMode ? 'ON' : 'OFF'}`,

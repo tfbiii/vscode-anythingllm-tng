@@ -12,7 +12,7 @@ export class Telemetry {
 
   static isEnabled(): boolean {
     return vscode.workspace
-      .getConfiguration('anythingllm')
+      .getConfiguration('anythingllmTng')
       .get<boolean>('enableTelemetry', true);
   }
 

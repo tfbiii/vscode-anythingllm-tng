@@ -1158,7 +1158,7 @@
 
       <div class="setting-row">
         <label class="setting-label">MCP Servers (Model Context Protocol)</label>
-        <span class="setting-desc">Configure external MCP servers in settings.json (anythingllm.mcpServers).</span>
+        <span class="setting-desc">Configure external MCP servers in settings.json (anythingllmTng.mcpServers).</span>
         <div class="setting-control">
           <label class="setting-toggle">
             <input type="checkbox" id="set-auto-start-mcp" />
@@ -1696,7 +1696,7 @@
       const status = document.getElementById('setting-status');
       if (status) {
         status.className = 'setting-status ok';
-        status.textContent = 'Open the Command Palette → "AnythingLLM: Show Output Log"';
+        status.textContent = 'Open the Command Palette → "AnythingLLM TNG: Show Output Log"';
         setTimeout(() => { status.textContent = '\u00A0'; }, 3000);
       }
     });

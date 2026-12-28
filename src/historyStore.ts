@@ -13,8 +13,10 @@ import type { ChatMessage, ChatSession } from './types';
  * - Supports export to Markdown / JSON
  */
 
-const STORAGE_KEY_PREFIX = 'anythingllm.chatHistory.';
-const ACTIVE_SESSION_KEY_PREFIX = 'anythingllm.activeSession.';
+const STORAGE_KEY_PREFIX = 'anythingllmTng.chatHistory.';
+const ACTIVE_SESSION_KEY_PREFIX = 'anythingllmTng.activeSession.';
+const LEGACY_STORAGE_KEY_PREFIX = 'anythingllm.chatHistory.';
+const LEGACY_ACTIVE_SESSION_KEY_PREFIX = 'anythingllm.activeSession.';
 const MAX_SESSIONS_PER_WORKSPACE = 5;
 const MAX_MESSAGES_PER_SESSION = 200;
 const MAX_CONTEXT_MESSAGES = 10;
@@ -46,7 +48,11 @@ export class HistoryStore {
   }
 
   private historyUri(key: string): vscode.Uri {
-    const name = createHash('sha256').update(key, 'utf8').digest('hex');
+    // Keep file names stable within this extension's own globalStorageUri.
+    const fileKey = key.startsWith(STORAGE_KEY_PREFIX)
+      ? LEGACY_STORAGE_KEY_PREFIX + key.slice(STORAGE_KEY_PREFIX.length)
+      : key;
+    const name = createHash('sha256').update(fileKey, 'utf8').digest('hex');
     return vscode.Uri.joinPath(this.historyDir, `${name}.json`);
   }
 
@@ -87,10 +93,16 @@ export class HistoryStore {
   }
 
   private async migrateLegacyHistories(): Promise<void> {
-    for (const key of this.context.globalState.keys().filter((item) => item.startsWith(STORAGE_KEY_PREFIX))) {
+    const keys = this.context.globalState.keys();
+    for (const key of keys.filter((item) =>
+      item.startsWith(STORAGE_KEY_PREFIX) || item.startsWith(LEGACY_STORAGE_KEY_PREFIX)
+    )) {
       const legacy = this.context.globalState.get<unknown>(key);
       if (!Array.isArray(legacy)) throw new Error(`Invalid legacy chat history: ${key}`);
-      const uri = this.historyUri(key);
+      const suffix = key.startsWith(STORAGE_KEY_PREFIX)
+        ? key.slice(STORAGE_KEY_PREFIX.length)
+        : key.slice(LEGACY_STORAGE_KEY_PREFIX.length);
+      const uri = this.historyUri(STORAGE_KEY_PREFIX + suffix);
       const existing = await this.readHistory(uri);
       if (existing !== undefined) {
         if (JSON.stringify(existing) !== JSON.stringify(legacy)) {
@@ -98,6 +110,20 @@ export class HistoryStore {
         }
       } else {
         await this.writeHistory(uri, legacy as ChatSession[], false);
+      }
+      await this.context.globalState.update(key, undefined);
+    }
+    for (const key of keys.filter((item) => item.startsWith(LEGACY_ACTIVE_SESSION_KEY_PREFIX))) {
+      const legacy = this.context.globalState.get<unknown>(key);
+      if (typeof legacy !== 'string') throw new Error(`Invalid legacy active session: ${key}`);
+      const newKey = ACTIVE_SESSION_KEY_PREFIX + key.slice(LEGACY_ACTIVE_SESSION_KEY_PREFIX.length);
+      const existing = this.context.globalState.get<unknown>(newKey);
+      if (existing !== undefined && existing !== legacy) {
+        throw new Error(`Cannot migrate ${key}: existing active session differs.`);
+      }
+      if (existing === undefined) await this.context.globalState.update(newKey, legacy);
+      if (this.context.globalState.get<unknown>(newKey) !== legacy) {
+        throw new Error(`Failed to verify active session migration: ${key}`);
       }
       await this.context.globalState.update(key, undefined);
     }
@@ -127,6 +153,7 @@ export class HistoryStore {
   }
 
   private async getOrCreateSessionUnlocked(workspaceSlug: string, threadSlug: string): Promise<ChatSession> {
+    await this.initialize();
     const activeId = this.context.globalState.get<string | undefined>(this.activeKey(workspaceSlug, threadSlug));
     const sessions = await this.listSessions(workspaceSlug, threadSlug);
 

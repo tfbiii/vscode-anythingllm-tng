@@ -1,4 +1,5 @@
 import * as assert from 'assert';
+import { createHash } from 'crypto';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
@@ -29,6 +30,7 @@ import { requestPermission } from '../agentPermissions';
 import { HistoryStore } from '../historyStore';
 import { createLanguageModelTools } from '../languageModelTools';
 import { StateManager } from '../state';
+import { SecretStore } from '../secretStore';
 import type { ToolContext } from '../agentTools';
 
 function createStreamingClient(responses: string[], prompts: string[] = []): AnythingLLMClient {
@@ -208,37 +210,112 @@ async function createWebviewHarness() {
 }
 
 suite('Command Palette contributions', () => {
-  test('AnythingLLM command titles do not repeat their category', async () => {
+  test('TNG contributions use isolated IDs and nonduplicated command titles', async () => {
     const manifest = JSON.parse(await fs.readFile(path.join(__dirname, '..', '..', 'package.json'), 'utf8')) as {
-      contributes: { commands: Array<{ command: string; category?: string; title: string }> };
+      contributes: {
+        commands: Array<{ command: string; category?: string; title: string }>;
+        keybindings: Array<{ command: string; key: string; mac: string }>;
+        configuration: { properties: Record<string, unknown> };
+        viewsContainers: { activitybar: Array<{ id: string; title: string }> };
+        views: Record<string, Array<{ id: string }>>;
+      };
     };
-    const commands = manifest.contributes.commands.filter((command) => command.category === 'AnythingLLM');
+    const contributions = manifest.contributes;
+    const commands = contributions.commands;
     assert.ok(commands.length > 0);
     for (const command of commands) {
-      assert.ok(!command.title.startsWith('AnythingLLM: '), `${command.command} repeats its category`);
+      assert.ok(command.command.startsWith('anythingllmTng.'));
+      assert.strictEqual(command.category, 'AnythingLLM TNG');
+      assert.ok(!command.title.startsWith('AnythingLLM TNG: '), `${command.command} repeats its category`);
+    }
+    assert.ok(Object.keys(contributions.configuration.properties).every((key) => key.startsWith('anythingllmTng.')));
+    assert.deepStrictEqual(contributions.viewsContainers.activitybar.map(({ id, title }) => ({ id, title })), [
+      { id: 'anythingllm-tng-sidebar', title: 'AnythingLLM TNG' },
+    ]);
+    assert.ok(contributions.views['anythingllm-tng-sidebar'].every(({ id }) => id.startsWith('anythingllmTng.')));
+    const allContributions = JSON.stringify(contributions);
+    assert.doesNotMatch(allContributions, /anythingllm\./);
+    assert.doesNotMatch(allContributions, /anythingllm_(?!tng_)/);
+    assert.doesNotMatch(allContributions, /anythingllm-(?!tng)/);
+    assert.deepStrictEqual(contributions.keybindings, [
+      { command: 'anythingllmTng.openChatPanel', key: 'ctrl+k ctrl+shift+a', mac: 'cmd+k cmd+shift+a' },
+      { command: 'anythingllmTng.toggleAgentMode', key: 'ctrl+k ctrl+shift+g', mac: 'cmd+k cmd+shift+g' },
+    ]);
+  });
+
+  test('API key operations never read or write the old secret', async () => {
+    const extension = vscode.extensions.getExtension('nbs-computers.anythingllm-tng');
+    assert.ok(extension);
+    await extension.activate();
+    const values = new Map<string, string>([['anythingllm.apiKey', 'old-key']]);
+    const accesses: string[] = [];
+    const context = {
+      secrets: {
+        get: async (key: string) => { accesses.push(`get:${key}`); return values.get(key); },
+        store: async (key: string, value: string) => { accesses.push(`store:${key}`); values.set(key, value); },
+        delete: async (key: string) => { accesses.push(`delete:${key}`); values.delete(key); },
+      },
+    } as unknown as vscode.ExtensionContext;
+    const store = new SecretStore(context);
+    assert.strictEqual(await store.getApiKey(), undefined);
+    await store.setApiKey('new-key');
+    assert.strictEqual(await store.getApiKey(), 'new-key');
+    await store.deleteApiKey();
+    assert.strictEqual(values.get('anythingllm.apiKey'), 'old-key');
+    assert.deepStrictEqual(accesses, [
+      'get:anythingllmTng.apiKey', 'store:anythingllmTng.apiKey',
+      'get:anythingllmTng.apiKey', 'delete:anythingllmTng.apiKey',
+    ]);
+  });
+
+  test('configuration reads and writes only the TNG section', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(vscode.workspace, 'getConfiguration');
+    const sections: Array<string | undefined> = [];
+    Object.defineProperty(vscode.workspace, 'getConfiguration', {
+      configurable: true,
+      value: (section?: string) => {
+        sections.push(section);
+        return {
+          get: (_key: string, defaultValue: unknown) => defaultValue,
+          update: async () => undefined,
+        };
+      },
+    });
+    try {
+      assert.strictEqual(Config.baseUrl, 'http://localhost:3001/api');
+      await Config.setDefaultWorkspace('test');
+      assert.deepStrictEqual(sections, ['anythingllmTng', 'anythingllmTng']);
+    } finally {
+      if (descriptor) Object.defineProperty(vscode.workspace, 'getConfiguration', descriptor);
+      else Reflect.deleteProperty(vscode.workspace, 'getConfiguration');
     }
   });
 });
 
 suite('Native AnythingLLM language model tools', () => {
   const names = [
-    'anythingllm_list_workspaces',
-    'anythingllm_vector_search',
-    'anythingllm_query_workspace',
-    'anythingllm_upload_document',
+    'anythingllm_tng_list_workspaces',
+    'anythingllm_tng_vector_search',
+    'anythingllm_tng_query_workspace',
+    'anythingllm_tng_upload_document',
   ];
 
   test('contributes and registers all tools without a chat participant', async () => {
     const manifest = JSON.parse(await fs.readFile(path.join(__dirname, '..', '..', 'package.json'), 'utf8')) as {
       contributes: {
         chatParticipants?: unknown;
-        languageModelTools: Array<{ name: string; inputSchema: { type: string }; canBeReferencedInPrompt: boolean }>;
+        languageModelTools: Array<{ name: string; toolReferenceName: string; tags: string[]; displayName: string; inputSchema: { type: string }; canBeReferencedInPrompt: boolean }>;
       };
     };
     assert.strictEqual(manifest.contributes.chatParticipants, undefined);
     assert.deepStrictEqual(manifest.contributes.languageModelTools.map((item) => item.name), names);
+    assert.deepStrictEqual(manifest.contributes.languageModelTools.map((item) => item.toolReferenceName), [
+      'anythingllmTngListWorkspaces', 'anythingllmTngVectorSearch',
+      'anythingllmTngQueryWorkspace', 'anythingllmTngUploadDocument',
+    ]);
     assert.ok(manifest.contributes.languageModelTools.every((item) =>
-      item.inputSchema.type === 'object' && item.canBeReferencedInPrompt
+      item.inputSchema.type === 'object' && item.canBeReferencedInPrompt &&
+      item.displayName.startsWith('AnythingLLM TNG: ') && item.tags.length === 1 && item.tags[0] === 'anythingllm-tng'
     ));
     const extension = vscode.extensions.getExtension('nbs-computers.anythingllm-tng');
     assert.ok(extension);
@@ -469,6 +546,10 @@ suite('Agent ReAct parsing and observations', () => {
     await store.initialize();
     assert.ok(!values.has('anythingllm.chatHistory.legacy'));
     assert.ok(!values.has('anythingllm.chatHistory.legacy.thread'));
+    assert.ok(!values.has('anythingllm.activeSession.legacy'));
+    assert.ok(!values.has('anythingllm.activeSession.legacy.thread'));
+    assert.strictEqual(values.get('anythingllmTng.activeSession.legacy'), 'legacy-id');
+    assert.strictEqual(values.get('anythingllmTng.activeSession.legacy.thread'), 'thread-id');
     assert.strictEqual(values.get('unrelated'), 'keep');
     const files = await fs.readdir(path.join(context.globalStorageUri.fsPath, 'history'));
     assert.strictEqual(files.filter((file) => file.endsWith('.json')).length, 2);
@@ -483,6 +564,50 @@ suite('Agent ReAct parsing and observations', () => {
     assert.strictEqual((await reopened.getSession('legacy'))?.messages[0].id, 'pin');
     assert.strictEqual((await reopened.getSession('legacy', 'thread'))?.messages[0].id, 'thread-pin');
     assert.strictEqual((await fs.readdir(path.join(context.globalStorageUri.fsPath, 'history'))).length, 2);
+  });
+
+  test('preserves existing file-backed TNG history and migrates its active pointer before use', async () => {
+    const session = {
+      id: 'existing-id', workspaceSlug: 'existing', threadSlug: 'thread',
+      createdAt: 1, updatedAt: 1, title: 'Existing', messages: [],
+    };
+    const values = new Map<string, unknown>([['anythingllm.activeSession.existing.thread', session.id]]);
+    const context = createHistoryContext(values);
+    const historyDir = path.join(context.globalStorageUri.fsPath, 'history');
+    await fs.mkdir(historyDir, { recursive: true });
+    const filename = createHash('sha256').update('anythingllm.chatHistory.existing.thread').digest('hex') + '.json';
+    await fs.writeFile(path.join(historyDir, filename), JSON.stringify([session]));
+    const store = new HistoryStore(context);
+    assert.strictEqual((await store.getOrCreateSession('existing', 'thread')).id, session.id);
+    assert.strictEqual(values.get('anythingllmTng.activeSession.existing.thread'), session.id);
+    assert.ok(!values.has('anythingllm.activeSession.existing.thread'));
+    assert.deepStrictEqual(await fs.readdir(historyDir), [filename]);
+  });
+
+  test('retains and retries legacy active pointers on cleanup failure or conflicts', async () => {
+    const oldKey = 'anythingllm.activeSession.retry';
+    const newKey = 'anythingllmTng.activeSession.retry';
+    const values = new Map<string, unknown>([[oldKey, 'saved'], [newKey, 'different']]);
+    const context = createHistoryContext(values);
+    const store = new HistoryStore(context);
+    await assert.rejects(store.initialize(), /existing active session differs/);
+    assert.strictEqual(values.get(oldKey), 'saved');
+    values.delete(newKey);
+    const update = context.globalState.update.bind(context.globalState);
+    let fail = true;
+    context.globalState.update = async (key, value) => {
+      if (key === oldKey && value === undefined && fail) {
+        fail = false;
+        throw new Error('simulated pointer cleanup failure');
+      }
+      await update(key, value);
+    };
+    await assert.rejects(store.initialize(), /simulated pointer cleanup failure/);
+    assert.strictEqual(values.get(oldKey), 'saved');
+    assert.strictEqual(values.get(newKey), 'saved');
+    await store.initialize();
+    assert.ok(!values.has(oldKey));
+    assert.strictEqual(values.get(newKey), 'saved');
   });
 
   test('retries interrupted migration without losing data and rejects conflicting files', async () => {

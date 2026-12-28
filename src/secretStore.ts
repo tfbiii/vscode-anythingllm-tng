@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { Logger } from './logger';
 
-const API_KEY_SECRET = 'anythingllm.apiKey';
+const API_KEY_SECRET = 'anythingllmTng.apiKey';
 
 /**
  * Secure wrapper for API keys using VS Code SecretStorage.
@@ -46,7 +46,7 @@ export class SecretStore {
         'Cancel'
       );
       if (action === 'Set API Key') {
-        await vscode.commands.executeCommand('anythingllm.setApiKey');
+        await vscode.commands.executeCommand('anythingllmTng.setApiKey');
       }
       throw new Error('API key not configured');
     }

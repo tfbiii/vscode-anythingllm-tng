@@ -87,7 +87,7 @@ interface OutboundMessage {
  * Manager for the webview-based Chat Panel.
  */
 export class ChatPanelProvider {
-  public static readonly viewType = 'anythingllmChatPanel';
+  public static readonly viewType = 'anythingllmTng.chatPanel';
   private static instance: ChatPanelProvider | undefined;
   private panel: vscode.WebviewPanel | undefined;
   private disposables: vscode.Disposable[] = [];
@@ -312,11 +312,11 @@ export class ChatPanelProvider {
           await this.handleVerifyAuth();
           break;
         case 'setApiKey':
-          await vscode.commands.executeCommand('anythingllm.setApiKey');
+          await vscode.commands.executeCommand('anythingllmTng.setApiKey');
           await this.pushInitialState();
           break;
         case 'setBaseUrl':
-          await vscode.commands.executeCommand('anythingllm.setBaseUrl');
+          await vscode.commands.executeCommand('anythingllmTng.setBaseUrl');
           this.send({ type: 'authStatus', payload: { ok: await this.secrets.hasApiKey(), baseUrl: Config.baseUrl } });
           await this.sendSettings();
           break;
@@ -432,10 +432,10 @@ export class ChatPanelProvider {
           await this.handleImageUpload(msg.payload);
           break;
         case 'openWalkthrough':
-          vscode.commands.executeCommand('workbench.action.openWalkthrough', 'nbs-computers.anythingllm-tng#anythingllm.welcome');
+          vscode.commands.executeCommand('workbench.action.openWalkthrough', 'nbs-computers.anythingllm-tng#anythingllmTng.welcome');
           break;
         case 'openDonate':
-          vscode.commands.executeCommand('anythingllm.openDonate');
+          vscode.commands.executeCommand('anythingllmTng.openDonate');
           break;
       }
     } catch (err) {
@@ -1209,7 +1209,7 @@ export class ChatPanelProvider {
 
   private async handleSaveSettings(payload: Partial<ExtensionSettings>): Promise<void> {
     try {
-      const section = vscode.workspace.getConfiguration('anythingllm');
+      const section = vscode.workspace.getConfiguration('anythingllmTng');
       const targets = vscode.ConfigurationTarget.Global;
 
       if (payload.baseUrl !== undefined && payload.baseUrl.trim()) {
@@ -1281,7 +1281,7 @@ export class ChatPanelProvider {
   }
 
   private async sendSettings(): Promise<void> {
-    const section = vscode.workspace.getConfiguration('anythingllm');
+    const section = vscode.workspace.getConfiguration('anythingllmTng');
     const settings: ExtensionSettings = {
       baseUrl: Config.baseUrl,
       chatMode: Config.chatMode,

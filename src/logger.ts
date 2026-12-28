@@ -8,7 +8,7 @@ export class Logger {
   private static channel: vscode.OutputChannel;
 
   static init(context: vscode.ExtensionContext): void {
-    this.channel = vscode.window.createOutputChannel('AnythingLLM');
+    this.channel = vscode.window.createOutputChannel('AnythingLLM TNG');
     context.subscriptions.push(this.channel);
   }
 
