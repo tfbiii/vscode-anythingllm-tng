@@ -125,6 +125,17 @@ suite('Security hardening', () => {
     });
   });
 
+  suite('baseUrl scope (#29)', () => {
+    test('baseUrl is machine-scoped and restricted in untrusted workspaces', async () => {
+      const manifest = JSON.parse(await fs.readFile(path.join(__dirname, '..', '..', 'package.json'), 'utf8')) as {
+        contributes: { configuration: { properties: Record<string, { scope?: string }> } };
+        capabilities?: { untrustedWorkspaces?: { restrictedConfigurations?: string[] } };
+      };
+      assert.strictEqual(manifest.contributes.configuration.properties['anythingllmTng.baseUrl'].scope, 'machine');
+      assert.ok(manifest.capabilities?.untrustedWorkspaces?.restrictedConfigurations?.includes('anythingllmTng.baseUrl'));
+    });
+  });
+
   suite('web_fetch SSRF guard (#4)', () => {
     test('blocks private, loopback, link-local and reserved addresses', () => {
       for (const ip of [

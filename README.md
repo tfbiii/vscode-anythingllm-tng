@@ -209,7 +209,7 @@ Access via `File → Preferences → Settings` → search "AnythingLLM":
 
 | Setting | Default | Description |
 |---|---|---|
-| `anythingllmTng.baseUrl` | `http://localhost:3001/api` | Base URL of your AnythingLLM API instance (no trailing slash) |
+| `anythingllmTng.baseUrl` | `http://localhost:3001/api` | Base URL of your AnythingLLM API instance (no trailing slash). **Machine-scoped:** honoured only from User settings, never from a workspace's `.vscode/settings.json`, so a repository cannot redirect your API key |
 | `anythingllmTng.defaultWorkspace` | `""` | Default workspace slug used when the user hasn't picked one |
 | `anythingllmTng.hydrateThreadHistory` | `false` | Import server history when selecting a custom thread without a local session |
 | `anythingllmTng.chatMode` | `chat` | `chat` (LLM + RAG) or `query` (retrieval only, no LLM) |
@@ -234,7 +234,8 @@ Access via `File → Preferences → Settings` → search "AnythingLLM":
 - **Agent actions are gated.** See the *Tool permission gate* above. Treat any text the agent reads (web pages, documents, files, MCP output) as untrusted: it may try to steer the model into running tools. Read each prompt, and use **View full details** for anything long.
 - **MCP servers are local code execution.** Configure them in User settings only, from sources you trust. They are never started from workspace settings or in untrusted workspaces.
 - **Regulated or customer data.** Confirm with your team lead or Security before pointing the agent at production systems, customer data, or regulated workloads, and before approving `web_fetch` or `mcp_call` actions that could send workspace content elsewhere.
-- **Known limitations.** `anythingllmTng.baseUrl` can still be set per workspace, so review it in repositories you do not control before entering an API key. `terminal_exec` runs with your privileges and is not sandboxed. See the CHANGELOG *Known gaps* list.
+- **API key destination.** `anythingllmTng.baseUrl` is machine-scoped, so only your User settings decide where the API key is sent. A workspace setting for it is ignored.
+- **Known limitations.** `terminal_exec` runs with your privileges and is not sandboxed. See the CHANGELOG *Known gaps* list.
 
 ## 🏗️ Architecture
 

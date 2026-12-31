@@ -39,6 +39,7 @@
       "supported": "limited",
       "description": "MCP servers (child processes) are not started in untrusted workspaces. Chat and read-only AnythingLLM features remain available.",
       "restrictedConfigurations": [
+        "anythingllmTng.baseUrl",
         "anythingllmTng.mcpServers",
         "anythingllmTng.autoStartMcp"
       ]
@@ -317,7 +318,8 @@
         "anythingllmTng.baseUrl": {
           "type": "string",
           "default": "http://localhost:3001/api",
-          "description": "Base URL of your AnythingLLM API instance (no trailing slash). Example: http://localhost:3001/api"
+          "scope": "machine",
+          "markdownDescription": "Base URL of your AnythingLLM API instance (no trailing slash). Example: `http://localhost:3001/api`. Machine-scoped: it can only be set in User settings, so a workspace's `.vscode/settings.json` cannot redirect your API key to another host."
         },
         "anythingllmTng.defaultWorkspace": {
           "type": "string",
