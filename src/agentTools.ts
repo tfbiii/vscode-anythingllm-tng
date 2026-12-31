@@ -5,7 +5,9 @@ import { stripVTControlCharacters } from 'util';
 import { AnythingLLMClient } from './anythingllmClient';
 import { isAnythingLLMError } from './agent';
 import { Logger } from './logger';
-import { requestPermission } from './agentPermissions';
+import { requestPermission, type PermissionRequest } from './agentPermissions';
+import { assertPublicHttpUrl, parseFetchUrl } from './netGuard';
+import { open as openFile } from 'fs/promises';
 import type { VectorSearchResult, NativeToolDefinition } from './types';
 
 /**
@@ -38,6 +40,12 @@ export interface ToolResult {
   sources?: Array<{ title?: string; source: string; text?: string }>;
 }
 
+/** What to ask the user, and what to tell the model if they refuse. */
+export interface ToolPermissionPlan {
+  request: PermissionRequest;
+  deniedMessage?: string;
+}
+
 export interface AgentTool {
   name: string;
   description: string;
@@ -47,6 +55,12 @@ export interface AgentTool {
   requiresPermission?: boolean;
   /** Risk level for the permission dialog UI */
   risk?: 'low' | 'medium' | 'high';
+  /**
+   * Build the permission prompt for these arguments. Runs before the prompt and before `execute`.
+   * Return a failed ToolResult to reject the call without prompting (for example an invalid path).
+   * `executeTool` enforces this for every tool with `requiresPermission`; executors must not prompt themselves.
+   */
+  permission?: (args: Record<string, unknown>, ctx: ToolContext) => Promise<ToolPermissionPlan | ToolResult>;
   /** Executor */
   execute: (args: Record<string, unknown>, ctx: ToolContext, progress?: ToolProgressFn) => Promise<ToolResult>;
 }
@@ -100,13 +114,42 @@ async function resolveWorkspacePath(targetPath: string): Promise<vscode.Uri> {
   return current.with({ path: isFile ? vscode.Uri.file(resolved).path : resolved });
 }
 
-async function readFileContent(uri: vscode.Uri, maxBytes = 100_000): Promise<{ content: string; complete: boolean }> {
+/** Upper bound for any single file read, regardless of the (model-controlled) maxBytes argument. */
+export const MAX_READ_BYTES = 1_000_000;
+/** Non-file schemes cannot be range-read; refuse files larger than this instead of loading them whole. */
+const MAX_UNRANGED_READ_BYTES = 20_000_000;
+
+export function clampNumber(value: number, min: number, max: number): number {
+  return Math.min(Math.max(Math.floor(value), min), max);
+}
+
+/**
+ * Read at most `maxBytes` (clamped to MAX_READ_BYTES) from the start of a file.
+ * Local files are read through a file handle, so a huge file never loads into memory.
+ */
+export async function readFileContent(uri: vscode.Uri, maxBytes = 100_000): Promise<{ content: string; complete: boolean }> {
+  const limit = clampNumber(maxBytes, 1, MAX_READ_BYTES);
+
+  if (uri.scheme === 'file') {
+    const handle = await openFile(uri.fsPath, 'r');
+    try {
+      const { size } = await handle.stat();
+      const buffer = Buffer.alloc(Math.min(size, limit));
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      return { content: buffer.subarray(0, bytesRead).toString('utf-8'), complete: size <= limit };
+    } finally {
+      await handle.close();
+    }
+  }
+
   const stat = await vscode.workspace.fs.stat(uri);
-  const bytes = Math.min(stat.size, maxBytes);
+  if (stat.size > MAX_UNRANGED_READ_BYTES) {
+    throw new Error(`File is too large to read (${stat.size} bytes; limit ${MAX_UNRANGED_READ_BYTES}).`);
+  }
   const buf = await vscode.workspace.fs.readFile(uri);
   return {
-    content: Buffer.from(buf.slice(0, bytes)).toString('utf-8'),
-    complete: stat.size <= maxBytes,
+    content: Buffer.from(buf.slice(0, limit)).toString('utf-8'),
+    complete: stat.size <= limit,
   };
 }
 
@@ -134,7 +177,7 @@ const fileReadTool: AgentTool = {
     try {
       const uri = await resolveWorkspacePath(rawPath);
 
-      const { content, complete } = await readFileContent(uri, asNumber(args.maxBytes, 100_000));
+      const { content, complete } = await readFileContent(uri, asNumber(args.maxBytes, 100_000));  // clamped inside
       return {
         ok: true,
         output: `--- ${rawPath} (${content.length} chars) ---\n${truncate(content, 50_000)}`,
@@ -167,13 +210,11 @@ const fileWriteTool: AgentTool = {
   },
   requiresPermission: true,
   risk: 'high',
-  async execute(args, _ctx, progress) {
+  async permission(args) {
     const rawPath = asString(args.path);
     const content = asString(args.content);
     if (!rawPath) return { ok: false, output: 'Path is required.' };
     if (!content) return { ok: false, output: 'Content is required.' };
-
-    progress?.(`Preparing to write ${rawPath}...`);
 
     let uri: vscode.Uri;
     try {
@@ -188,7 +229,9 @@ const fileWriteTool: AgentTool = {
     try {
       existingContent = (await readFileContent(uri, 500_000)).content;
     } catch (err) {
-      if (!(err instanceof vscode.FileSystemError) || err.code !== 'FileNotFound') {
+      const code = (err as NodeJS.ErrnoException).code;
+      const notFound = (err instanceof vscode.FileSystemError && err.code === 'FileNotFound') || code === 'ENOENT';
+      if (!notFound) {
         const msg = err instanceof Error ? err.message : String(err);
         return { ok: false, output: `Failed to read ${rawPath} before writing: ${msg}` };
       }
@@ -198,21 +241,33 @@ const fileWriteTool: AgentTool = {
       ? generateDiffPreview(existingContent, content)
       : `(new file, ${content.length} chars)`;
 
-    const decision = await requestPermission({
-      tool: 'file_write',
-      summary: `Write ${content.length} chars to ${rawPath}`,
-      detail: existingContent ? 'Existing file will be overwritten' : 'New file will be created',
-      risk: 'high',
-      diffPreview,
-    });
+    // .vscode/ and .git/ can make the editor or git run code (tasks, settings, hooks):
+    // never let a blanket "always allow" cover them.
+    const relative = vscode.workspace.asRelativePath(uri, false).replace(/\\/g, '/');
+    const sensitive = /(^|\/)(\.vscode|\.git)(\/|$)/i.test(relative);
 
-    if (decision.decision === 'deny') {
-      return { ok: false, output: `Permission denied for file_write: ${rawPath}` };
-    }
+    return {
+      request: {
+        tool: 'file_write',
+        summary: `Write ${content.length} chars to ${rawPath}`,
+        detail: [
+          existingContent ? 'Existing file will be overwritten' : 'New file will be created',
+          sensitive ? 'WARNING: this path can change editor or git behaviour (.vscode/ or .git/).' : '',
+        ].filter(Boolean).join('\n'),
+        risk: 'high',
+        diffPreview,
+        allowAlways: !sensitive,
+      },
+      deniedMessage: `Permission denied for file_write: ${rawPath}`,
+    };
+  },
+  async execute(args, _ctx, progress) {
+    const rawPath = asString(args.path);
+    const content = asString(args.content);
 
     progress?.(`Writing ${rawPath}...`);
     try {
-      uri = await resolveWorkspacePath(rawPath);
+      const uri = await resolveWorkspacePath(rawPath);
       const buf = Buffer.from(content, 'utf-8');
       await vscode.workspace.fs.writeFile(uri, new Uint8Array(buf));
 
@@ -252,6 +307,23 @@ function generateDiffPreview(oldText: string, newText: string): string {
 // Tool: grep_search
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Build ripgrep arguments. The pattern is passed with `-e` and the path after `--`, so a
+ * model-supplied pattern or glob that starts with `-` can never be parsed as an rg option
+ * (for example `--pre=<program>`, which makes rg execute a program).
+ */
+export function buildRgArgs(pattern: string, include: string, maxResults: number, caseSensitive: boolean, cwd: string): string[] {
+  return [
+    '--json',
+    '--max-count', String(maxResults),
+    caseSensitive ? '--case-sensitive' : '--ignore-case',
+    '--glob', include,
+    '-e', pattern,
+    '--',
+    cwd,
+  ];
+}
+
 const grepSearchTool: AgentTool = {
   name: 'grep_search',
   description: 'Search file contents in the VS Code workspace using ripgrep regex.',
@@ -276,21 +348,14 @@ const grepSearchTool: AgentTool = {
       const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
       if (!cwd) return { ok: false, output: 'No workspace folder open.' };
 
-      // Use VS Code's built-in findFiles2 API (since 1.85) or fallback to ripgrep via child_process
       const include = asString(args.glob, '**/*');
-      const maxResults = asNumber(args.maxResults, 50);
+      const maxResults = clampNumber(asNumber(args.maxResults, 50), 1, 500);
+      if (pattern.length > 2000 || include.length > 500) {
+        return { ok: false, output: 'Pattern or glob is too long.' };
+      }
 
-      // Use vscode.commands.executeCommand('workbench.action.findInFiles', ...) — too interactive
-      // Better: spawn ripgrep directly
       const { execFile } = await import('child_process');
-      const rgArgs = [
-        '--json',
-        '--max-count', String(maxResults),
-        '-i',
-      ];
-      if (args.caseSensitive) rgArgs.push('-S'); // smart case
-      else rgArgs.push('-i');
-      rgArgs.push('-g', include, pattern, cwd);
+      const rgArgs = buildRgArgs(pattern, include, maxResults, Boolean(args.caseSensitive), cwd);
 
       const result = await new Promise<string>((resolve, reject) => {
         execFile('rg', rgArgs, { maxBuffer: 10 * 1024 * 1024 }, (err, stdout) => {
@@ -417,26 +482,30 @@ const terminalExecTool: AgentTool = {
   },
   requiresPermission: true,
   risk: 'high',
+  async permission(args) {
+    const command = asString(args.command);
+    if (!command) return { ok: false, output: 'Command is required.' };
+    const timeoutMs = asNumber(args.timeoutMs, 30000);
+    const cwd = asString(args.cwd) || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    return {
+      request: {
+        tool: 'terminal_exec',
+        summary: `Run: ${command.slice(0, 100)}`,
+        detail: `Working dir: ${cwd ?? '(none)'}\nTimeout: ${timeoutMs}ms`,
+        risk: 'high',
+        diffPreview: command,
+        // Shell commands are arbitrary code: every command needs its own approval.
+        allowAlways: false,
+      },
+      deniedMessage: 'Permission denied for terminal_exec.',
+    };
+  },
   async execute(args, _ctx, progress) {
     const command = asString(args.command);
     if (!command) return { ok: false, output: 'Command is required.' };
 
     const timeoutMs = asNumber(args.timeoutMs, 30000);
     const cwd = asString(args.cwd) || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-
-    progress?.(`Requesting permission for: ${command.slice(0, 80)}...`);
-
-    const decision = await requestPermission({
-      tool: 'terminal_exec',
-      summary: `Run: ${command.slice(0, 100)}`,
-      detail: `Working dir: ${cwd ?? '(none)'}\nTimeout: ${timeoutMs}ms`,
-      risk: 'high',
-      diffPreview: command,
-    });
-
-    if (decision.decision === 'deny') {
-      return { ok: false, output: 'Permission denied for terminal_exec.' };
-    }
 
     progress?.(`Executing: ${command}...`);
 
@@ -494,30 +563,69 @@ const webFetchTool: AgentTool = {
     },
     required: ['url'],
   },
-  risk: 'low',
+  // A fetched URL is both an SSRF vector and an exfiltration channel (data can be placed in
+  // the query string), so every fetch is shown to the user in full and must be approved.
+  requiresPermission: true,
+  risk: 'medium',
+  async permission(args) {
+    const url = asString(args.url);
+    if (!url) return { ok: false, output: 'URL is required.' };
+    try {
+      parseFetchUrl(url);
+    } catch (err) {
+      return { ok: false, output: `web_fetch blocked: ${err instanceof Error ? err.message : String(err)}` };
+    }
+    return {
+      request: {
+        tool: 'web_fetch',
+        summary: `Fetch ${url.slice(0, 100)}`,
+        detail: 'The agent will send an HTTP GET request to this URL. Only public http(s) hosts are allowed.',
+        risk: 'medium',
+        diffPreview: url,
+        key: 'web_fetch',
+      },
+      deniedMessage: 'Permission denied for web_fetch.',
+    };
+  },
   async execute(args, _ctx, progress) {
     const url = asString(args.url);
     if (!url) return { ok: false, output: 'URL is required.' };
 
     progress?.(`Fetching ${url}...`);
 
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+    const onAbort = (): void => controller.abort();
+    _ctx.signal?.addEventListener('abort', onAbort, { once: true });
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 15000);
-      _ctx.signal?.addEventListener('abort', () => controller.abort(), { once: true });
-
-      const res = await fetch(url, {
-        headers: { 'User-Agent': 'AnythingLLM-VSCode-Agent/0.3' },
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
+      // Follow redirects manually so every hop is re-validated against the SSRF guard.
+      let current = (await assertPublicHttpUrl(url)).toString();
+      let res: Response | undefined;
+      for (let hop = 0; hop <= MAX_FETCH_REDIRECTS; hop++) {
+        res = await fetch(current, {
+          headers: { 'User-Agent': 'AnythingLLM-VSCode-Agent/0.3' },
+          redirect: 'manual',
+          signal: controller.signal,
+        });
+        if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+          if (hop === MAX_FETCH_REDIRECTS) {
+            return { ok: false, output: `web_fetch failed: more than ${MAX_FETCH_REDIRECTS} redirects.` };
+          }
+          await res.body?.cancel();
+          current = (await assertPublicHttpUrl(new URL(res.headers.get('location') as string, current).toString())).toString();
+          continue;
+        }
+        break;
+      }
+      if (!res) return { ok: false, output: 'web_fetch failed: no response.' };
 
       if (!res.ok) {
+        await res.body?.cancel();
         return { ok: false, output: `HTTP ${res.status} ${res.statusText}` };
       }
 
-      const text = await res.text();
-      const maxBytes = asNumber(args.maxBytes, 50_000);
+      const text = await readBodyCapped(res, MAX_FETCH_BODY_BYTES);
+      const maxBytes = clampNumber(asNumber(args.maxBytes, 50_000), 1, 200_000);
 
       // Strip HTML tags if response is HTML
       const contentType = res.headers.get('content-type') ?? '';
@@ -533,9 +641,35 @@ const webFetchTool: AgentTool = {
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       return { ok: false, output: `web_fetch failed: ${msg}` };
+    } finally {
+      clearTimeout(timeout);
+      _ctx.signal?.removeEventListener('abort', onAbort);
     }
   },
 };
+
+const MAX_FETCH_REDIRECTS = 5;
+/** Hard cap on bytes read from a response body, whatever the server sends. */
+const MAX_FETCH_BODY_BYTES = 1_000_000;
+
+async function readBodyCapped(res: Response, maxBytes: number): Promise<string> {
+  if (!res.body) return '';
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const remaining = maxBytes - received;
+    chunks.push(value.length > remaining ? value.subarray(0, remaining) : value);
+    received += Math.min(value.length, remaining);
+    if (received >= maxBytes) {
+      await reader.cancel();
+      break;
+    }
+  }
+  return Buffer.concat(chunks).toString('utf-8');
+}
 
 function stripHtml(html: string): string {
   return html
@@ -789,6 +923,27 @@ const mcpCallTool: AgentTool = {
   },
   risk: 'medium',
   requiresPermission: true,
+  async permission(args, ctx) {
+    if (!ctx.mcpCall) {
+      return { ok: false, output: 'MCP is not enabled or no MCP client is configured.' };
+    }
+    const serverId = asString(args.serverId);
+    const toolName = asString(args.toolName);
+    if (!serverId || !toolName) return { ok: false, output: 'serverId and toolName are required.' };
+    const toolArgs = JSON.stringify(args.args ?? {}, null, 2);
+    return {
+      request: {
+        tool: 'mcp_call',
+        summary: `Call MCP tool ${serverId}/${toolName}`,
+        detail: `MCP servers run as local processes with your user's privileges.\nServer: ${serverId}\nTool: ${toolName}`,
+        risk: 'medium',
+        diffPreview: toolArgs,
+        // Approval covers one server/tool pair, not every MCP tool.
+        key: `mcp_call:${serverId}/${toolName}`,
+      },
+      deniedMessage: `Permission denied for mcp_call: ${serverId}/${toolName}`,
+    };
+  },
   async execute(args, ctx, progress) {
     if (!ctx.mcpCall) {
       return { ok: false, output: 'MCP is not enabled or no MCP client is configured.' };
@@ -974,6 +1129,18 @@ export async function executeTool(
     return { ok: false, output: validationError };
   }
   try {
+    // Central permission gate: every tool flagged requiresPermission is prompted here, so a tool
+    // can neither forget nor skip the prompt. Tools without a custom plan get a generic one.
+    if (tool.requiresPermission) {
+      const planned = tool.permission
+        ? await tool.permission(args, ctx)
+        : { request: { tool: name, summary: `Run ${name}`, risk: tool.risk ?? 'high', diffPreview: JSON.stringify(args, null, 2) } satisfies PermissionRequest };
+      if (!('request' in planned)) return planned;
+      const decision = await requestPermission(planned.request);
+      if (decision.decision === 'deny') {
+        return { ok: false, output: planned.deniedMessage ?? `Permission denied for ${name}.` };
+      }
+    }
     return await tool.execute(args, ctx, progress);
   } catch (err) {
     Logger.error(`Tool ${name} threw unexpectedly`, err);

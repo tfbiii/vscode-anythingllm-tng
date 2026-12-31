@@ -4,7 +4,7 @@
 
 - `src/` contains the extension's TypeScript code.
 - `media/chat-ui.js` contains the chat webview UI.
-- `src/test/agent.test.ts` contains the extension's tests.
+- `src/test/agent.test.ts` and `src/test/security.test.ts` contain the extension's tests.
 - Run `npm run check-types`, `npm run compile`, and `npm test` to validate changes.
 - Run `npm run vscode:prepublish` for the production build.
 - Package with `npx @vscode/vsce package --no-dependencies -o .\anythingllm-tng.vsix`.
@@ -33,6 +33,13 @@ The following paths are relative to the configured API base URL:
 - Use native VS Code dialogs, not webview `prompt()` or `confirm()`.
 - Closes #8: direct `/agent <goal>` and agent follow-ups must retain agent routing and tags; strip ANSI/VT codes from terminal output and gate permission/outcome notifications on VS Code being unfocused.
 - Preserve strict Windows/POSIX workspace path containment in `src/agentTools.ts`.
+- Agent security rules:
+  - Permission prompts are enforced centrally in `executeTool` for any tool with `requiresPermission`; give the tool a `permission()` plan and never prompt inside `execute`. Any new tool that writes, executes, or reaches the network must set `requiresPermission`.
+  - Keep "Always allow" narrow: none for `terminal_exec`, per `server/tool` for `mcp_call`, none for `.vscode/` and `.git/` writes. Never hide request content in a prompt; keep **View full details** working.
+  - `web_fetch` must go through `src/netGuard.ts` (public http(s) only, per-hop redirect checks, capped body). Do not add a localhost/private-network bypass without Security review.
+  - Pass model-controlled strings to child processes as data: use `execFile` with `-e`/`--` style separators (see `buildRgArgs`), not interpolated option positions.
+  - Bound reads of model-controlled size (`readFileContent` clamps to 1,000,000 bytes).
+  - `anythingllmTng.mcpServers` stays `"scope": "machine"`, and `McpClient` must not start servers when `vscode.workspace.isTrusted` is false.
 - Closes #10: keep TNG commands, settings, views, and state keys under `anythingllmTng.*`; use `anythingllm_tng_*` for language model tools. Do not read upstream settings or migrate the old API key.
 - Store chat transcripts under `globalStorageUri/history/` and agent run audit records under `globalStorageUri/agent-runs/`; do not put transcripts or agent steps in `globalState`. Migrate legacy histories only after verifying their files.
 - Keep the panel's thread dropdown and sidebar selection synchronized with Extension Host state; scope drafts and local histories by workspace and thread.

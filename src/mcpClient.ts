@@ -62,6 +62,10 @@ export class McpClient {
       await this.stopServer(config.id);
     }
     if (!config.enabled) return;
+    // MCP servers are arbitrary local executables: never start them in an untrusted workspace.
+    if (!vscode.workspace.isTrusted) {
+      throw new Error('Workspace is not trusted; MCP servers are disabled until you trust it.');
+    }
 
     try {
       const child = spawn(config.command, config.args ?? [], {
@@ -136,6 +140,10 @@ export class McpClient {
    * Start all configured MCP servers.
    */
   async startAll(): Promise<void> {
+    if (!vscode.workspace.isTrusted) {
+      Logger.warn('Workspace is not trusted; skipping MCP server auto-start.');
+      return;
+    }
     const configs = McpClient.getConfiguredServers();
     for (const c of configs) {
       if (c.enabled) {

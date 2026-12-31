@@ -34,6 +34,16 @@
     "type": "git",
     "url": "https://github.com/tfbiii/vscode-anythingllm-tng"
   },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "MCP servers (child processes) are not started in untrusted workspaces. Chat and read-only AnythingLLM features remain available.",
+      "restrictedConfigurations": [
+        "anythingllmTng.mcpServers",
+        "anythingllmTng.autoStartMcp"
+      ]
+    }
+  },
   "activationEvents": [
     "onStartupFinished"
   ],
@@ -429,7 +439,8 @@
         "anythingllmTng.mcpServers": {
           "type": "array",
           "default": [],
-          "description": "MCP (Model Context Protocol) server configurations. Each server runs as a child process with stdio JSON-RPC.",
+          "scope": "machine",
+          "markdownDescription": "MCP (Model Context Protocol) server configurations. Each server runs as a **local child process with your privileges** (stdio JSON-RPC). This setting is machine-scoped: it can only be set in User settings, never in a workspace's `.vscode/settings.json`, and MCP servers do not start in untrusted workspaces.",
           "items": {
             "type": "object",
             "properties": {

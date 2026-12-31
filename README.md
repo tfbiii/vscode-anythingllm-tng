@@ -50,19 +50,24 @@ An autonomous AI Agent for complex goals. Instead of chatting directly, the agen
 |---|---|
 | `vector_search` | Semantic search over AnythingLLM workspace documents |
 | `file_read` | Read a file from the VS Code workspace |
-| `file_write` | Create or overwrite a file (with permission gate) |
-| `grep_search` | Regex search using ripgrep |
+| `file_write` | Create or overwrite a file (requires approval) |
+| `grep_search` | Regex search using ripgrep (patterns are never parsed as ripgrep options) |
 | `find_references` | Find symbol references in the active project |
-| `terminal_exec` | Run a shell command (with permission gate) |
-| `web_fetch` | Fetch a URL and return text content |
+| `terminal_exec` | Run a shell command (requires approval for every command) |
+| `web_fetch` | Fetch a public http(s) URL and return text content (requires approval; private addresses blocked) |
 | `run_diagnostics` | Pull VS Code diagnostics (errors / warnings) |
 | `git_status` | Show working tree status |
 | `git_diff` | Show unstaged or staged diff |
 | `open_file` | Open a file in the editor |
 | `list_directory` | List entries in a directory |
-| `mcp_call` | Invoke a tool from an external MCP server |
+| `mcp_call` | Invoke a tool from an external MCP server (requires approval) |
 
-**Tool permission gate**: destructive tools (`file_write`, `terminal_exec`) require explicit user confirmation. Users can **Allow once**, **Always allow this session**, or **Deny**. Run `AnythingLLM TNG: Reset Agent Tool Permissions` to clear approvals.
+**Tool permission gate**: `file_write`, `terminal_exec`, `mcp_call`, and `web_fetch` require explicit user confirmation. The gate is enforced centrally for every tool flagged `requiresPermission`, so an individual tool cannot skip it. Users can **Allow once**, **Always allow this session**, or **Deny**; run `AnythingLLM TNG: Reset Agent Tool Permissions` to clear approvals.
+
+- **Always allow is deliberately narrow.** `terminal_exec` never offers it: each shell command needs its own approval. `mcp_call` approvals cover one `server/tool` pair, not every MCP tool. `file_write` to `.vscode/` or `.git/` (which can change editor or git behaviour) never offers it either.
+- **Nothing is hidden in the prompt.** The prompt shows an inline preview that states how many characters are hidden. Choose **View full details** to open the complete command, URL, MCP arguments, or diff in an editor before deciding.
+- **`web_fetch` is guarded against SSRF.** Only `http`/`https` URLs without embedded credentials are accepted. Localhost, private, link-local (including cloud metadata `169.254.169.254`), carrier-grade NAT, and other reserved addresses are blocked, for IP literals and for every address a hostname resolves to. Redirects are followed manually (max 5) and re-checked at each hop, and at most 1 MB of the response body is read. DNS rebinding between the check and the connection is a residual risk, which is why approval is also required. Fetching local or intranet pages is not supported.
+- **File reads are bounded.** `file_read` reads only the requested prefix (at most 1,000,000 bytes, whatever `maxBytes` the model asks for) instead of loading the whole file.
 
 When VS Code is unfocused, permission requests and agent completion, stopping, or failure generate VS Code notifications. Permission prompts still appear regardless of focus.
 
@@ -126,7 +131,7 @@ Enable the tools in VS Code Chat's tool picker or reference them with `#`. Searc
 ### 🧰 Additional Capabilities
 - Manage workspace documents and retry embedding uploaded documents.
 - Use slash-command autocomplete, copy or insert code blocks, and apply code as a diff.
-- Auto-start configured MCP servers and invoke their tools from agent runs.
+- Auto-start configured MCP servers (user settings only; never in untrusted workspaces) and invoke their tools from agent runs, with approval.
 - Export chat to Markdown or JSON, and pin messages so they survive Clear Chat.
 - See the active workspace, agent mode, and token count in the status bar; track estimated cost against a daily budget.
 - Use the welcome walkthrough and attach images by drag-and-drop or paste for multimodal models.
@@ -221,8 +226,15 @@ Access via `File → Preferences → Settings` → search "AnythingLLM":
 | `anythingllmTng.thinkBlocksCollapsed` | `true` | Auto-collapse AI reasoning (`<think>` / chain-of-thought). Click to expand |
 | `anythingllmTng.showStatusBar` | `true` | Show a status bar item (active workspace + agent mode + token count) |
 | `anythingllmTng.costBudgetUsd` | `1.0` | Daily cost budget in USD. A warning appears when the estimate exceeds this |
-| `anythingllmTng.autoStartMcp` | `true` | Auto-start all enabled MCP servers when the extension activates |
-| `anythingllmTng.mcpServers` | `[]` | MCP server configurations (id, name, command, args, env, enabled) |
+| `anythingllmTng.autoStartMcp` | `true` | Auto-start all enabled MCP servers when the extension activates. Skipped in untrusted workspaces |
+| `anythingllmTng.mcpServers` | `[]` | MCP server configurations (id, name, command, args, env, enabled). **Machine-scoped:** honoured only from User settings, never from a workspace's `.vscode/settings.json`. Servers run as local processes with your privileges and do not start in untrusted workspaces |
+
+## 🔐 Security Notes
+
+- **Agent actions are gated.** See the *Tool permission gate* above. Treat any text the agent reads (web pages, documents, files, MCP output) as untrusted: it may try to steer the model into running tools. Read each prompt, and use **View full details** for anything long.
+- **MCP servers are local code execution.** Configure them in User settings only, from sources you trust. They are never started from workspace settings or in untrusted workspaces.
+- **Regulated or customer data.** Confirm with your team lead or Security before pointing the agent at production systems, customer data, or regulated workloads, and before approving `web_fetch` or `mcp_call` actions that could send workspace content elsewhere.
+- **Known limitations.** `anythingllmTng.baseUrl` can still be set per workspace, so review it in repositories you do not control before entering an API key. `terminal_exec` runs with your privileges and is not sandboxed. See the CHANGELOG *Known gaps* list.
 
 ## 🏗️ Architecture
 
@@ -236,6 +248,7 @@ vscode-anythingllm-tng/
 │   ├── agent.ts                # Tier 3 Agent orchestrator (ReAct / planner)
 │   ├── agentTools.ts           # 13 built-in agent tools
 │   ├── agentPermissions.ts     # Tool permission / confirmation gate
+│   ├── netGuard.ts             # SSRF guard for web_fetch (public http(s) only)
 │   ├── agentRunHistory.ts      # Agent run audit log on disk
 │   ├── mcpClient.ts            # MCP (Model Context Protocol) client
 │   ├── historyStore.ts         # Per-workspace/thread chat history on disk
