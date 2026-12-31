@@ -26,8 +26,8 @@ Findings from a code review of the agent tool, permission, and MCP code paths.
 - **#28:** Dismissed five open Dependabot alerts (glob #38, #37, #27; minimatch #30, #25) as dev-only and not shipped. They are transitive dependencies of `@vscode/test-cli`, `mocha` and `c8`; the extension has no runtime dependencies, bundles with esbuild, and excludes `node_modules` from the VSIX. No upstream fix is available. Revisit when `@vscode/test-cli` or `mocha` updates its glob/minimatch ranges.
 
 ### Known gaps (not addressed here)
-- MCP client lifecycle: request timers are never cleared, pending requests are not rejected when a server exits, `shutdown` is sent as a notification, and the client version string is stale.
-- `terminal_exec` `cwd` and `git_diff` `file` are not constrained to the workspace.
+- **#30:** MCP client lifecycle: request timers are never cleared, pending requests are not rejected when a server exits, `shutdown` is sent as a notification, and the client version string is stale.
+- **#31:** `terminal_exec` `cwd` and `git_diff` `file` are not constrained to the workspace.
 
 ### Planned
 - **#20:** For `0.1.3`, align the `LICENSE` MIT copyright/header with NBS Computers while preserving the upstream notice in `THIRD_PARTY_NOTICES.md`.
