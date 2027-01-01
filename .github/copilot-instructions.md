@@ -4,7 +4,7 @@
 
 - `src/` contains the extension's TypeScript code.
 - `media/chat-ui.js` contains the chat webview UI.
-- `src/test/agent.test.ts` and `src/test/security.test.ts` contain the extension's tests.
+- `src/test/agent.test.ts`, `src/test/security.test.ts`, and `src/test/mcp.test.ts` contain the extension's tests.
 - Run `npm run check-types`, `npm run compile`, and `npm test` to validate changes.
 - Run `npm run vscode:prepublish` for the production build.
 - Package with `npx @vscode/vsce package --no-dependencies -o .\anythingllm-tng.vsix`.
@@ -38,6 +38,7 @@ The following paths are relative to the configured API base URL:
   - Keep "Always allow" narrow: none for `terminal_exec`, per `server/tool` for `mcp_call`, none for `.vscode/` and `.git/` writes. Never hide request content in a prompt; keep **View full details** working.
   - `web_fetch` must go through `src/netGuard.ts` (public http(s) only, per-hop redirect checks, capped body). Do not add a localhost/private-network bypass without Security review.
   - Pass model-controlled strings to child processes as data: use `execFile` with `-e`/`--` style separators (see `buildRgArgs`), not interpolated option positions.
+  - MCP stdio servers are stopped by closing stdin, then SIGTERM, then SIGKILL (there is no `shutdown` request); always clear request timers on settle and reject pending requests on exit. Only remove a server from the registry if it is still the registered instance.
   - Bound reads of model-controlled size (`readFileContent` clamps to 1,000,000 bytes).
   - `anythingllmTng.baseUrl` and `anythingllmTng.mcpServers` stay `"scope": "machine"` (the API key is sent to `baseUrl`), and both stay in `restrictedConfigurations`. `McpClient` must not start servers when `vscode.workspace.isTrusted` is false.
 - Closes #10: keep TNG commands, settings, views, and state keys under `anythingllmTng.*`; use `anythingllm_tng_*` for language model tools. Do not read upstream settings or migrate the old API key.

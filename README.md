@@ -232,7 +232,7 @@ Access via `File → Preferences → Settings` → search "AnythingLLM":
 ## 🔐 Security Notes
 
 - **Agent actions are gated.** See the *Tool permission gate* above. Treat any text the agent reads (web pages, documents, files, MCP output) as untrusted: it may try to steer the model into running tools. Read each prompt, and use **View full details** for anything long.
-- **MCP servers are local code execution.** Configure them in User settings only, from sources you trust. They are never started from workspace settings or in untrusted workspaces.
+- **MCP servers are local code execution.** Configure them in User settings only, from sources you trust. They are never started from workspace settings or in untrusted workspaces. Servers are stopped by closing their stdin, then `SIGTERM`, then `SIGKILL`, and a server that exits mid-call fails the call immediately.
 - **Regulated or customer data.** Confirm with your team lead or Security before pointing the agent at production systems, customer data, or regulated workloads, and before approving `web_fetch` or `mcp_call` actions that could send workspace content elsewhere.
 - **API key destination.** `anythingllmTng.baseUrl` is machine-scoped, so only your User settings decide where the API key is sent. A workspace setting for it is ignored.
 - **Known limitations.** `terminal_exec` runs with your privileges and is not sandboxed. See the CHANGELOG *Known gaps* list.

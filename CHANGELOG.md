@@ -18,15 +18,25 @@ Findings from a code review of the agent tool, permission, and MCP code paths.
 - **#27:** Bounded file reads. `readFileContent` reads local files through a file handle and only the requested prefix; `maxBytes` is clamped to 1-1,000,000 regardless of what the model requests. Non-file schemes refuse files over 20 MB. Previously the whole file was loaded into memory before slicing. This also applies to the `file_write` pre-read used for the diff preview.
 
 ### Tests
-- Added `src/test/security.test.ts` (16 tests) covering the central gate, narrowed always-allow, full-detail prompts, machine-scoped MCP manifest settings, the SSRF guard, ripgrep argument construction, and bounded reads. Total is now 89 passing.
+- Added `src/test/security.test.ts` (16 tests) covering the central gate, narrowed always-allow, full-detail prompts, machine-scoped MCP manifest settings, the SSRF guard, ripgrep argument construction, and bounded reads. `src/test/mcp.test.ts` (9 tests) runs a fake stdio MCP server to cover the lifecycle fixes above. Total is now 98 passing.
 
 - **#29:** `anythingllmTng.baseUrl` is now `"scope": "machine"` and listed in `capabilities.untrustedWorkspaces.restrictedConfigurations`. Previously a repository's `.vscode/settings.json` could set it and receive the API key sent with every request. **Upgrade note:** a `baseUrl` stored in workspace settings is no longer read; set it in User settings or with **AnythingLLM TNG: Set Base URL**.
+
+### Fixed
+- **#30:** MCP client lifecycle (`src/mcpClient.ts`).
+  - Request timers are cleared as soon as a request settles; previously every request left a 30 s timer running.
+  - In-flight requests are rejected immediately when a server exits, fails to spawn, or is stopped, instead of hanging until the timeout.
+  - Servers are stopped the way MCP stdio specifies: close stdin, then `SIGTERM`, then `SIGKILL`, each after a grace period, and `stopServer`/`stopAll` now wait for the process to exit. The old code sent a non-standard `shutdown` notification and an unconditional `SIGTERM`. (MCP has no `shutdown` request; that is a Language Server Protocol concept.)
+  - A failed or interrupted start no longer leaves a half-started process or a stale registry entry, and an old process exiting can no longer remove a newer instance registered under the same server id (restart race).
+  - A write error on a dead server's stdin is handled instead of surfacing as an unhandled error event.
+  - `clientInfo.version` now reports the installed extension version instead of a hard-coded `0.3.0`.
+  - Non-text tool results are rendered as an explicit `[image image/png content omitted...]` placeholder instead of being silently dropped.
+  - `mcp_call` now rejects an unknown or stopped server, or an unlisted tool name, before showing a permission prompt (new `McpClient.hasServer`/`hasTool`, `ToolContext.mcpHasTool`).
 
 ### Dependencies
 - **#28:** Dismissed five open Dependabot alerts (glob #38, #37, #27; minimatch #30, #25) as dev-only and not shipped. They are transitive dependencies of `@vscode/test-cli`, `mocha` and `c8`; the extension has no runtime dependencies, bundles with esbuild, and excludes `node_modules` from the VSIX. No upstream fix is available. Revisit when `@vscode/test-cli` or `mocha` updates its glob/minimatch ranges.
 
 ### Known gaps (not addressed here)
-- **#30:** MCP client lifecycle: request timers are never cleared, pending requests are not rejected when a server exits, `shutdown` is sent as a notification, and the client version string is stale.
 - **#31:** `terminal_exec` `cwd` and `git_diff` `file` are not constrained to the workspace.
 
 ### Planned

@@ -664,6 +664,7 @@ export class ChatPanelProvider {
       mcpCall: async (serverId, toolName, args) => {
         return this.mcpClient.callTool(serverId, toolName, args);
       },
+      mcpHasTool: (serverId, toolName) => this.mcpClient.hasTool(serverId, toolName),
     };
 
     const startedAt = Date.now();

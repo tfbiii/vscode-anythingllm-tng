@@ -60,6 +60,8 @@ export interface AgentRunOptions {
   threadSlug?: string;
   /** MCP call function (from the MCP client) */
   mcpCall?: ToolContext['mcpCall'];
+  /** Checks that an MCP server is running and exposes a tool (from the MCP client) */
+  mcpHasTool?: ToolContext['mcpHasTool'];
 }
 
 interface AgentContext {
@@ -549,6 +551,7 @@ export class Agent {
         signal: abortSignal,
         shell: capabilities.comSpec,
         mcpCall: options.mcpCall,
+        mcpHasTool: options.mcpHasTool,
       },
     };
 

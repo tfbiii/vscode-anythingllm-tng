@@ -29,6 +29,8 @@ export interface ToolContext {
   shell?: string;
   /** MCP call function (provided by MCP client) */
   mcpCall?: (serverId: string, toolName: string, args: Record<string, unknown>) => Promise<string>;
+  /** True when the MCP server is running and exposes the tool. When omitted the check is skipped. */
+  mcpHasTool?: (serverId: string, toolName: string) => boolean;
 }
 
 export interface ToolResult {
@@ -930,6 +932,10 @@ const mcpCallTool: AgentTool = {
     const serverId = asString(args.serverId);
     const toolName = asString(args.toolName);
     if (!serverId || !toolName) return { ok: false, output: 'serverId and toolName are required.' };
+    // Reject unknown servers/tools before bothering the user with a prompt that cannot succeed.
+    if (ctx.mcpHasTool && !ctx.mcpHasTool(serverId, toolName)) {
+      return { ok: false, output: `MCP tool ${serverId}/${toolName} is not available. The server must be running and the tool name must be one it lists.` };
+    }
     const toolArgs = JSON.stringify(args.args ?? {}, null, 2);
     return {
       request: {
