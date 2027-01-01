@@ -6,20 +6,20 @@ AnythingLLM TNG was forked from [riphputra/vscode-anythingllm-chat](https://gith
 
 ## [Unreleased]
 
-### Security
-Findings from a code review of the agent tool, permission, and MCP code paths. 
+Nothing yet.
 
+## [0.1.3] - TBD (release pending)
+
+Security hardening of the agent, permission, and MCP code paths, found in a code review of the tool layer. Every item below has a GitHub issue. See [RELEASE_NOTES_0.1.3.md](./RELEASE_NOTES_0.1.3.md) for the user-facing summary and upgrade notes.
+
+### Security
 - **#21:** Central permission enforcement. `executeTool` now prompts for every tool flagged `requiresPermission` via a per-tool `permission()` plan, instead of each executor prompting (or forgetting to). Previously `mcp_call` was flagged but never prompted, so a prompt-injected model could call any MCP tool silently. `file_write` and `terminal_exec` no longer prompt inside their executors; behaviour and denial messages are unchanged.
+- **#22:** MCP servers can no longer be injected by a workspace. `anythingllmTng.mcpServers` is now `"scope": "machine"` (User settings only), the manifest declares `capabilities.untrustedWorkspaces` as `limited` with `mcpServers`/`autoStartMcp` restricted, and `McpClient` refuses to start servers when `vscode.workspace.isTrusted` is false. Previously a cloned repository's `.vscode/settings.json` could define a server that auto-started on activation and ran arbitrary commands. **Upgrade note:** MCP servers previously stored in workspace settings are no longer read; move them to User settings.
 - **#23:** Narrower "Always allow". `terminal_exec` no longer offers it (every shell command needs approval), and a forged `always_allow` answer is downgraded to a single allow. `mcp_call` approvals are keyed per `server/tool`. `file_write` to `.vscode/` or `.git/` does not offer it. `PermissionRequest` gained optional `key` and `allowAlways` fields.
 - **#24:** Full visibility in the permission prompt. Inline previews state how many characters are hidden, and a **View full details** action opens the complete command, URL, MCP arguments, or diff before the user decides. Previously long commands were silently cut at 200 characters and the `detail` text was never shown.
-- **#22:** MCP servers can no longer be injected by a workspace. `anythingllmTng.mcpServers` is now `"scope": "machine"` (User settings only), the manifest declares `capabilities.untrustedWorkspaces` as `limited` with `mcpServers`/`autoStartMcp` restricted, and `McpClient` refuses to start servers when `vscode.workspace.isTrusted` is false. Previously a cloned repository's `.vscode/settings.json` could define a server that auto-started on activation and ran arbitrary commands. **Upgrade note:** MCP servers previously stored in workspace settings are no longer read; move them to User settings.
 - **#25:** `web_fetch` hardening. Now requires approval and shows the full URL. New `src/netGuard.ts` allows only public `http`/`https` URLs without credentials and blocks localhost, private, link-local (cloud metadata), CGNAT, multicast, and reserved IPv4/IPv6 ranges (including IPv4-mapped IPv6 and numeric/hex IP forms) for literals and DNS results. Redirects are followed manually (max 5) with re-validation per hop, and the body read is capped at 1 MB. Fetching localhost or intranet pages is no longer possible. DNS rebinding between check and connect remains a residual risk.
 - **#26:** `grep_search` option injection fixed. The pattern is passed with `-e` and the search path after `--`, so a model-supplied pattern such as `--pre=<program>` cannot be parsed as a ripgrep option (which would execute a program, with no approval). `caseSensitive` now works (the old code always passed `-i` and then `-S`, which is smart-case). `maxResults` is clamped to 1-500 and pattern/glob length is capped.
 - **#27:** Bounded file reads. `readFileContent` reads local files through a file handle and only the requested prefix; `maxBytes` is clamped to 1-1,000,000 regardless of what the model requests. Non-file schemes refuse files over 20 MB. Previously the whole file was loaded into memory before slicing. This also applies to the `file_write` pre-read used for the diff preview.
-
-### Tests
-- Added `src/test/security.test.ts` (21 tests) covering the central gate, narrowed always-allow, full-detail prompts, machine-scoped MCP manifest settings, the SSRF guard, ripgrep argument construction, and bounded reads. `src/test/mcp.test.ts` (9 tests) runs a fake stdio MCP server to cover the lifecycle fixes above. Total is now 103 passing.
-
 - **#29:** `anythingllmTng.baseUrl` is now `"scope": "machine"` and listed in `capabilities.untrustedWorkspaces.restrictedConfigurations`. Previously a repository's `.vscode/settings.json` could set it and receive the API key sent with every request. **Upgrade note:** a `baseUrl` stored in workspace settings is no longer read; set it in User settings or with **AnythingLLM TNG: Set Base URL**.
 
 ### Fixed
@@ -39,11 +39,15 @@ Findings from a code review of the agent tool, permission, and MCP code paths.
   - Hardening beyond the issue: `git status` and `git diff` now run with `core.fsmonitor` disabled, and `git diff` with `--no-ext-diff --no-textconv`, because a repository's own config can otherwise make these commands run programs.
   - **Behaviour change:** `terminal_exec` can no longer run in directories outside the workspace; use absolute or relative paths inside it.
 
+### Tests
+- Added `src/test/security.test.ts` (21 tests) covering the central gate, narrowed always-allow, full-detail prompts, machine-scoped MCP manifest settings, the SSRF guard, ripgrep argument construction, and bounded reads. `src/test/mcp.test.ts` (9 tests) runs a fake stdio MCP server to cover the lifecycle fixes above. Total is now 103 passing.
+
 ### Dependencies
 - **#28:** Dismissed five open Dependabot alerts (glob #38, #37, #27; minimatch #30, #25) as dev-only and not shipped. They are transitive dependencies of `@vscode/test-cli`, `mocha` and `c8`; the extension has no runtime dependencies, bundles with esbuild, and excludes `node_modules` from the VSIX. No upstream fix is available. Revisit when `@vscode/test-cli` or `mocha` updates its glob/minimatch ranges.
 
-### Planned
-- **#20:** For `0.1.3`, align the `LICENSE` MIT copyright/header with NBS Computers while preserving the upstream notice in `THIRD_PARTY_NOTICES.md`.
+### Pending before release
+- **#20:** Align the `LICENSE` MIT copyright/header with NBS Computers while preserving the upstream notice in `THIRD_PARTY_NOTICES.md`.
+- Bump `package.json` to `0.1.3`, complete the [TESTING_PLAN.md](./TESTING_PLAN.md) stop/go gate, and record the VSIX SHA-256 in the GitHub release.
 
 ## [0.1.2] - 2026-12-27
 

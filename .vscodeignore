@@ -10,3 +10,4 @@ tsconfig.json
 **/*.ts
 .github/**
 scripts/**
+RELEASE_NOTES_*.md
