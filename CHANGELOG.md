@@ -18,7 +18,7 @@ Findings from a code review of the agent tool, permission, and MCP code paths.
 - **#27:** Bounded file reads. `readFileContent` reads local files through a file handle and only the requested prefix; `maxBytes` is clamped to 1-1,000,000 regardless of what the model requests. Non-file schemes refuse files over 20 MB. Previously the whole file was loaded into memory before slicing. This also applies to the `file_write` pre-read used for the diff preview.
 
 ### Tests
-- Added `src/test/security.test.ts` (16 tests) covering the central gate, narrowed always-allow, full-detail prompts, machine-scoped MCP manifest settings, the SSRF guard, ripgrep argument construction, and bounded reads. `src/test/mcp.test.ts` (9 tests) runs a fake stdio MCP server to cover the lifecycle fixes above. Total is now 98 passing.
+- Added `src/test/security.test.ts` (21 tests) covering the central gate, narrowed always-allow, full-detail prompts, machine-scoped MCP manifest settings, the SSRF guard, ripgrep argument construction, and bounded reads. `src/test/mcp.test.ts` (9 tests) runs a fake stdio MCP server to cover the lifecycle fixes above. Total is now 103 passing.
 
 - **#29:** `anythingllmTng.baseUrl` is now `"scope": "machine"` and listed in `capabilities.untrustedWorkspaces.restrictedConfigurations`. Previously a repository's `.vscode/settings.json` could set it and receive the API key sent with every request. **Upgrade note:** a `baseUrl` stored in workspace settings is no longer read; set it in User settings or with **AnythingLLM TNG: Set Base URL**.
 
@@ -33,11 +33,14 @@ Findings from a code review of the agent tool, permission, and MCP code paths.
   - Non-text tool results are rendered as an explicit `[image image/png content omitted...]` placeholder instead of being silently dropped.
   - `mcp_call` now rejects an unknown or stopped server, or an unlisted tool name, before showing a permission prompt (new `McpClient.hasServer`/`hasTool`, `ToolContext.mcpHasTool`).
 
+- **#31:** Workspace confinement for `terminal_exec` and `git_diff`.
+  - `terminal_exec` `cwd` must now be an existing directory inside the first workspace folder, using the same containment and symbolic-link rules as the file tools. Invalid directories are rejected before any prompt, the prompt shows the resolved directory, and the path is re-resolved at execution time. Previously any directory could be used. With no `cwd`, behaviour is unchanged (workspace root).
+  - `git_diff` `file` is resolved through the same workspace check before being passed to git after `--`; paths outside the workspace are rejected.
+  - Hardening beyond the issue: `git status` and `git diff` now run with `core.fsmonitor` disabled, and `git diff` with `--no-ext-diff --no-textconv`, because a repository's own config can otherwise make these commands run programs.
+  - **Behaviour change:** `terminal_exec` can no longer run in directories outside the workspace; use absolute or relative paths inside it.
+
 ### Dependencies
 - **#28:** Dismissed five open Dependabot alerts (glob #38, #37, #27; minimatch #30, #25) as dev-only and not shipped. They are transitive dependencies of `@vscode/test-cli`, `mocha` and `c8`; the extension has no runtime dependencies, bundles with esbuild, and excludes `node_modules` from the VSIX. No upstream fix is available. Revisit when `@vscode/test-cli` or `mocha` updates its glob/minimatch ranges.
-
-### Known gaps (not addressed here)
-- **#31:** `terminal_exec` `cwd` and `git_diff` `file` are not constrained to the workspace.
 
 ### Planned
 - **#20:** For `0.1.3`, align the `LICENSE` MIT copyright/header with NBS Computers while preserving the upstream notice in `THIRD_PARTY_NOTICES.md`.

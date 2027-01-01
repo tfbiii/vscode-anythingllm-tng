@@ -39,6 +39,7 @@ The following paths are relative to the configured API base URL:
   - `web_fetch` must go through `src/netGuard.ts` (public http(s) only, per-hop redirect checks, capped body). Do not add a localhost/private-network bypass without Security review.
   - Pass model-controlled strings to child processes as data: use `execFile` with `-e`/`--` style separators (see `buildRgArgs`), not interpolated option positions.
   - MCP stdio servers are stopped by closing stdin, then SIGTERM, then SIGKILL (there is no `shutdown` request); always clear request timers on settle and reject pending requests on exit. Only remove a server from the registry if it is still the registered instance.
+  - Every model-supplied path (file tools, `terminal_exec` `cwd`, `git_diff` `file`) goes through `resolveWorkspacePath`/`resolveWorkingDirectory`; never pass one to a process unresolved. Keep git run with `GIT_SAFE_CONFIG` and `--no-ext-diff --no-textconv` (see `buildGitDiffArgs`).
   - Bound reads of model-controlled size (`readFileContent` clamps to 1,000,000 bytes).
   - `anythingllmTng.baseUrl` and `anythingllmTng.mcpServers` stay `"scope": "machine"` (the API key is sent to `baseUrl`), and both stay in `restrictedConfigurations`. `McpClient` must not start servers when `vscode.workspace.isTrusted` is false.
 - Closes #10: keep TNG commands, settings, views, and state keys under `anythingllmTng.*`; use `anythingllm_tng_*` for language model tools. Do not read upstream settings or migrate the old API key.

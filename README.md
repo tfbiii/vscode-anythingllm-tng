@@ -53,7 +53,7 @@ An autonomous AI Agent for complex goals. Instead of chatting directly, the agen
 | `file_write` | Create or overwrite a file (requires approval) |
 | `grep_search` | Regex search using ripgrep (patterns are never parsed as ripgrep options) |
 | `find_references` | Find symbol references in the active project |
-| `terminal_exec` | Run a shell command (requires approval for every command) |
+| `terminal_exec` | Run a shell command in the workspace root or a workspace subdirectory (requires approval for every command) |
 | `web_fetch` | Fetch a public http(s) URL and return text content (requires approval; private addresses blocked) |
 | `run_diagnostics` | Pull VS Code diagnostics (errors / warnings) |
 | `git_status` | Show working tree status |
@@ -71,7 +71,7 @@ An autonomous AI Agent for complex goals. Instead of chatting directly, the agen
 
 When VS Code is unfocused, permission requests and agent completion, stopping, or failure generate VS Code notifications. Permission prompts still appear regardless of focus.
 
-Workspace file tools accept relative paths or absolute paths inside the first workspace folder, including case-insensitive Windows paths. Paths outside that folder and paths traversing symbolic links are rejected.
+Workspace file tools accept relative paths or absolute paths inside the first workspace folder, including case-insensitive Windows paths. Paths outside that folder and paths traversing symbolic links are rejected. This applies to `terminal_exec` `cwd` (which must be an existing workspace directory) and `git_diff` `file` as well. Git commands run with `core.fsmonitor` disabled, and diffs without external diff drivers or textconv, so a repository's own config cannot make them run programs.
 
 **Loop protection**:
 - Successful read-only repeats (`list_directory`, `file_read`, `grep_search`) are observed but skipped after the first result.
@@ -235,7 +235,7 @@ Access via `File → Preferences → Settings` → search "AnythingLLM":
 - **MCP servers are local code execution.** Configure them in User settings only, from sources you trust. They are never started from workspace settings or in untrusted workspaces. Servers are stopped by closing their stdin, then `SIGTERM`, then `SIGKILL`, and a server that exits mid-call fails the call immediately.
 - **Regulated or customer data.** Confirm with your team lead or Security before pointing the agent at production systems, customer data, or regulated workloads, and before approving `web_fetch` or `mcp_call` actions that could send workspace content elsewhere.
 - **API key destination.** `anythingllmTng.baseUrl` is machine-scoped, so only your User settings decide where the API key is sent. A workspace setting for it is ignored.
-- **Known limitations.** `terminal_exec` runs with your privileges and is not sandboxed. See the CHANGELOG *Known gaps* list.
+- **Known limitations.** `terminal_exec` runs with your privileges and is not sandboxed. Its working directory is confined to the workspace, but the command itself can still read and write anywhere your user can, so read every prompt.
 
 ## 🏗️ Architecture
 

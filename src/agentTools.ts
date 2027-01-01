@@ -116,6 +116,30 @@ async function resolveWorkspacePath(targetPath: string): Promise<vscode.Uri> {
   return current.with({ path: isFile ? vscode.Uri.file(resolved).path : resolved });
 }
 
+/**
+ * Resolve a model-supplied working directory. It must be an existing directory inside the
+ * first workspace folder (same containment and symbolic-link rules as the file tools).
+ * With no `raw` value the workspace root is used; with no workspace open and no `raw`, the
+ * result is undefined (the process default), as before.
+ */
+export async function resolveWorkingDirectory(raw: string): Promise<string | undefined> {
+  if (!raw) return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  const uri = await resolveWorkspacePath(raw);
+  let stat: vscode.FileStat;
+  try {
+    stat = await vscode.workspace.fs.stat(uri);
+  } catch (err) {
+    if (err instanceof vscode.FileSystemError && err.code === 'FileNotFound') {
+      throw new Error(`Working directory does not exist: ${raw}`);
+    }
+    throw err;
+  }
+  if ((stat.type & vscode.FileType.Directory) === 0) {
+    throw new Error(`Working directory is not a directory: ${raw}`);
+  }
+  return uri.fsPath;
+}
+
 /** Upper bound for any single file read, regardless of the (model-controlled) maxBytes argument. */
 export const MAX_READ_BYTES = 1_000_000;
 /** Non-file schemes cannot be range-read; refuse files larger than this instead of loading them whole. */
@@ -477,7 +501,7 @@ const terminalExecTool: AgentTool = {
     type: 'object',
     properties: {
       command: { type: 'string', description: 'Shell command to execute' },
-      cwd: { type: 'string', description: 'Working directory (default: workspace root)' },
+      cwd: { type: 'string', description: 'Working directory inside the workspace (default: workspace root)' },
       timeoutMs: { type: 'number', default: 30000, description: 'Max execution time' },
     },
     required: ['command'],
@@ -488,7 +512,12 @@ const terminalExecTool: AgentTool = {
     const command = asString(args.command);
     if (!command) return { ok: false, output: 'Command is required.' };
     const timeoutMs = asNumber(args.timeoutMs, 30000);
-    const cwd = asString(args.cwd) || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    let cwd: string | undefined;
+    try {
+      cwd = await resolveWorkingDirectory(asString(args.cwd));
+    } catch (err) {
+      return { ok: false, output: `terminal_exec blocked: ${err instanceof Error ? err.message : String(err)}` };
+    }
     return {
       request: {
         tool: 'terminal_exec',
@@ -507,7 +536,13 @@ const terminalExecTool: AgentTool = {
     if (!command) return { ok: false, output: 'Command is required.' };
 
     const timeoutMs = asNumber(args.timeoutMs, 30000);
-    const cwd = asString(args.cwd) || vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+    // Re-resolve at execution time (the check above ran before the user's approval).
+    let cwd: string | undefined;
+    try {
+      cwd = await resolveWorkingDirectory(asString(args.cwd));
+    } catch (err) {
+      return { ok: false, output: `terminal_exec blocked: ${err instanceof Error ? err.message : String(err)}` };
+    }
 
     progress?.(`Executing: ${command}...`);
 
@@ -758,6 +793,20 @@ const runDiagnosticsTool: AgentTool = {
 // Tool: git_status / git_diff
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * Git runs with `core.fsmonitor` disabled, and diffs without external diff drivers or textconv,
+ * because a repository's own config can otherwise make `git status`/`git diff` run programs.
+ */
+const GIT_SAFE_CONFIG = ['-c', 'core.fsmonitor=false'];
+
+/** Build `git diff` arguments. `filePath` must already be resolved inside the workspace. */
+export function buildGitDiffArgs(staged: boolean, filePath?: string): string[] {
+  const argList = [...GIT_SAFE_CONFIG, 'diff', '--no-ext-diff', '--no-textconv'];
+  if (staged) argList.push('--staged');
+  if (filePath) argList.push('--', filePath);
+  return argList;
+}
+
 async function runGit(args: string[], cwd?: string): Promise<{ ok: boolean; out: string; err: string; code: number }> {
   const { execFile } = await import('child_process');
   return new Promise((resolve) => {
@@ -776,7 +825,7 @@ const gitStatusTool: AgentTool = {
   async execute(_args, _ctx, _progress) {
     const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (!cwd) return { ok: false, output: 'No workspace folder open.' };
-    const r = await runGit(['status', '--porcelain'], cwd);
+    const r = await runGit([...GIT_SAFE_CONFIG, 'status', '--porcelain'], cwd);
     if (!r.ok) return { ok: false, output: `git status failed: ${r.err}` };
     const out = r.out.trim() || '(clean working tree)';
     return { ok: true, output: `git status:\n${out}` };
@@ -790,17 +839,23 @@ const gitDiffTool: AgentTool = {
     type: 'object',
     properties: {
       staged: { type: 'boolean', default: false, description: 'If true, run --staged' },
-      file: { type: 'string', description: 'Optional file path to diff' },
+      file: { type: 'string', description: 'Optional file path inside the workspace to diff' },
     },
   },
   risk: 'low',
   async execute(args, _ctx, _progress) {
     const cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
     if (!cwd) return { ok: false, output: 'No workspace folder open.' };
-    const argList = ['diff'];
-    if (args.staged) argList.push('--staged');
-    if (args.file) argList.push('--', asString(args.file));
-    const r = await runGit(argList, cwd);
+    let filePath: string | undefined;
+    const rawFile = asString(args.file);
+    if (rawFile) {
+      try {
+        filePath = (await resolveWorkspacePath(rawFile)).fsPath;
+      } catch (err) {
+        return { ok: false, output: `git diff failed: ${err instanceof Error ? err.message : String(err)}` };
+      }
+    }
+    const r = await runGit(buildGitDiffArgs(Boolean(args.staged), filePath), cwd);
     if (!r.ok) return { ok: false, output: `git diff failed: ${r.err}` };
     const out = r.out.trim() || '(no changes)';
     return { ok: true, output: `git diff:\n${truncate(out, 50_000)}` };

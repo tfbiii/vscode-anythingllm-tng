@@ -2,9 +2,11 @@ import * as assert from 'assert';
 import * as fs from 'fs/promises';
 import * as os from 'os';
 import * as path from 'path';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import * as vscode from 'vscode';
 import { suite, suiteSetup, suiteTeardown, setup, teardown, test } from 'mocha';
-import { buildRgArgs, executeTool, MAX_READ_BYTES, readFileContent } from '../agentTools';
+import { buildGitDiffArgs, buildRgArgs, executeTool, MAX_READ_BYTES, readFileContent } from '../agentTools';
 import type { ToolContext } from '../agentTools';
 import { inlinePermissionPreview, requestPermission, resetPermissions } from '../agentPermissions';
 import { isBlockedAddress, parseFetchUrl } from '../netGuard';
@@ -200,6 +202,109 @@ suite('Security hardening', () => {
       assert.ok(insensitive.includes('--ignore-case') && !insensitive.includes('--case-sensitive'));
       assert.ok(sensitive.includes('--case-sensitive') && !sensitive.includes('--ignore-case'));
       assert.strictEqual(insensitive.filter((a) => a === '--ignore-case').length, 1);
+    });
+  });
+
+  suite('terminal_exec cwd and git_diff file confinement (#31)', () => {
+    let workspace = '';
+    let outside = '';
+    let foldersDescriptor: PropertyDescriptor | undefined;
+    let gitAvailable = true;
+    const git = (...args: string[]) => promisify(execFile)('git', args, { cwd: workspace });
+
+    suiteSetup(async () => {
+      workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'tng-confine-ws-'));
+      outside = await fs.mkdtemp(path.join(os.tmpdir(), 'tng-confine-out-'));
+      await fs.mkdir(path.join(workspace, 'sub'));
+      await fs.writeFile(path.join(workspace, 'tracked.txt'), 'one\n');
+      await fs.writeFile(path.join(outside, 'secret.txt'), 'outside\n');
+      foldersDescriptor = Object.getOwnPropertyDescriptor(vscode.workspace, 'workspaceFolders');
+      Object.defineProperty(vscode.workspace, 'workspaceFolders', {
+        configurable: true,
+        value: [{ uri: vscode.Uri.file(workspace), name: 'ws', index: 0 }],
+      });
+      try {
+        await git('init', '-q');
+        await git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'add', '.');
+        await git('-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-q', '-m', 'init');
+        await fs.writeFile(path.join(workspace, 'tracked.txt'), 'one\ntwo\n');
+      } catch {
+        gitAvailable = false;
+      }
+    });
+    suiteTeardown(async () => {
+      if (foldersDescriptor) Object.defineProperty(vscode.workspace, 'workspaceFolders', foldersDescriptor);
+      else Reflect.deleteProperty(vscode.workspace, 'workspaceFolders');
+      await fs.rm(workspace, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      await fs.rm(outside, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    });
+
+    const pwdCommand = 'node -e "console.log(process.cwd())"';
+    const sameDir = (a: string, b: string): boolean =>
+      path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+
+    test('terminal_exec rejects cwd outside the workspace, files, and missing dirs before prompting', async () => {
+      await withScriptedQuickPick(() => 'allow', async (prompts) => {
+        for (const cwd of [outside, path.join('..', path.basename(outside)), '..', path.join(workspace, 'tracked.txt'), 'no-such-dir']) {
+          const result = await executeTool('terminal_exec', { command: pwdCommand, cwd }, { ...context(), shell: process.env.ComSpec });
+          assert.strictEqual(result.ok, false, cwd);
+          assert.match(result.output, /terminal_exec blocked: .*(outside the workspace|not a directory|does not exist)/i, cwd);
+        }
+        assert.strictEqual(prompts.length, 0, 'invalid directories must not reach the prompt');
+      });
+    });
+
+    test('terminal_exec rejects a cwd that goes through a symbolic link', async () => {
+      const link = path.join(workspace, 'escape-link');
+      await fs.symlink(outside, link, process.platform === 'win32' ? 'junction' : 'dir');
+      try {
+        const result = await executeTool('terminal_exec', { command: pwdCommand, cwd: 'escape-link' }, { ...context(), shell: process.env.ComSpec });
+        assert.strictEqual(result.ok, false);
+        assert.match(result.output, /symbolic links/i);
+      } finally {
+        await fs.rm(link, { recursive: true, force: true });
+      }
+    });
+
+    test('terminal_exec runs in the workspace root by default and in a workspace subdirectory when asked', async () => {
+      await withScriptedQuickPick(() => 'allow', async (prompts) => {
+        const root = await executeTool('terminal_exec', { command: pwdCommand }, { ...context(), shell: process.env.ComSpec });
+        assert.strictEqual(root.ok, true, root.output);
+        assert.ok(root.output.split(/\r?\n/).some((line) => sameDir(line.trim(), workspace)), root.output);
+
+        for (const cwd of ['sub', path.join(workspace, 'sub')]) {
+          const sub = await executeTool('terminal_exec', { command: pwdCommand, cwd }, { ...context(), shell: process.env.ComSpec });
+          assert.strictEqual(sub.ok, true, sub.output);
+          assert.ok(sub.output.split(/\r?\n/).some((line) => sameDir(line.trim(), path.join(workspace, 'sub'))), sub.output);
+        }
+        assert.strictEqual(prompts.length, 3);
+        assert.ok(prompts[1][0].detail !== undefined);
+      });
+    });
+
+    test('git_diff rejects files outside the workspace and shows diffs for files inside', async function () {
+      if (!gitAvailable) this.skip();
+      for (const file of [path.join(outside, 'secret.txt'), path.join('..', path.basename(outside), 'secret.txt'), '..']) {
+        const result = await executeTool('git_diff', { file }, context());
+        assert.strictEqual(result.ok, false, file);
+        assert.match(result.output, /outside the workspace/i, file);
+      }
+      const relative = await executeTool('git_diff', { file: 'tracked.txt' }, context());
+      assert.strictEqual(relative.ok, true, relative.output);
+      assert.match(relative.output, /\+two/);
+      const absolute = await executeTool('git_diff', { file: path.join(workspace, 'tracked.txt') }, context());
+      assert.match(absolute.output, /\+two/);
+    });
+
+    test('git diff runs without external diff drivers, textconv or fsmonitor, and the path follows --', () => {
+      const args = buildGitDiffArgs(true, path.join('C:', 'ws', '--output=x'));
+      assert.deepStrictEqual(args.slice(0, 2), ['-c', 'core.fsmonitor=false']);
+      assert.ok(args.includes('--no-ext-diff') && args.includes('--no-textconv') && args.includes('--staged'));
+      const dashDash = args.indexOf('--');
+      assert.ok(dashDash > args.indexOf('--staged'));
+      assert.strictEqual(args[dashDash + 1], path.join('C:', 'ws', '--output=x'));
+      assert.strictEqual(args.length, dashDash + 2);
+      assert.ok(!buildGitDiffArgs(false).includes('--'));
     });
   });
 
